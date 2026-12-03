@@ -1,20 +1,36 @@
 """
-Dashboard — Evolução do saneamento básico dos estados e municípios brasileiros, 2017–2024
-Projeto Integrador IV (P2) — IESB · Eduardo Alves de Araújo
+Dashboard · Evolução do Saneamento Básico no Brasil, 2017–2024
+Projeto Integrador IV (P2) · IESB · Eduardo Alves de Araújo
+Publicado em: https://saneamento-brasil.streamlit.app/
 
 Execução local:
     pip install -r requirements.txt
     streamlit run app.py
 
-Os dados ficam na pasta `dados/`, gerados pela Seção 8 do notebook `saneamento_2017_2024.ipynb`.
+Os dados ficam na pasta `dados/`, gerados pela Seção 8 do notebook `notebook/saneamento_2017_2024.ipynb`.
+Fontes: SNIS (Sistema Nacional de Informações sobre Saneamento, 2017–2022) e
+        SINISA (Sistema Nacional de Informações em Saneamento Básico, 2023–2024).
 
-Organização:
-    · Filtro do recorte (Região › UF e Indicador) numa barra no topo de cada aba, logo acima dos gráficos.
+Abas:
+    1. Visão Geral          · mensagem principal, quatro indicadores, evolução e principais achados (Brasil, fixos)
+    2. Estados e Regiões    · mapa e ranking de 2024, evolução da UF contra região e Brasil, comparação de até 5 itens
+    3. Municípios           · perfis do K-Means (K = 3) e comparação de até 5 municípios (vazio = município típico)
+    4. Resíduos e Drenagem  · coleta de resíduos, disposição inadequada e rede pluvial
+    5. Metas 2033           · ritmo observado x necessário por UF e simulador (Todas = Brasil ou região do filtro)
+
+Filtros:
+    · Região › UF e Indicador numa barra no topo de cada aba, logo acima dos gráficos.
       As barras são sincronizadas: escolher Pernambuco numa aba vale para todas.
+      Escolher a UF atualiza a Região; trocar a Região volta a UF para "Todas".
     · Cada seção que muda com o filtro leva a etiqueta laranja 📍; o que é fixo (Brasil) leva etiqueta cinza.
+
 Identidade visual (regra 60-30-10 + status):
-    60% neutros · 30% azul ardósia (estrutura, Brasil) · 10% laranja queimado (destaque do recorte)
+    60% neutros · 30% azul ardósia (estrutura, Brasil) · 10% laranja queimado (destaque do filtro)
     · cereja e verde reservados para status (abaixo/acima da meta, piora/melhora).
+
+Textos: maiúsculas nas palavras principais de rótulos e títulos de seção; frases e títulos-conclusão
+em formato de frase; siglas (UF, SNIS, SINISA) sempre em maiúsculas; "Sem dado" nos cartões e "..." nas
+tabelas para dado não disponível (Normas de Apresentação Tabular do IBGE).
 """
 import json
 import urllib.request
