@@ -9,8 +9,9 @@ Execução local:
 Os dados ficam na pasta `dados/`, gerados pela Seção 8 do notebook `saneamento_2017_2024.ipynb`.
 
 Organização:
-    · Recorte global (barra lateral): Região › UF e Indicador — vale para todas as abas.
-    · Filtros locais (faixa no topo de cada aba): só o que muda aquela aba.
+    · Filtro do recorte (Região › UF e Indicador) numa barra no topo de cada aba, logo acima dos gráficos.
+      As barras são sincronizadas: escolher Pernambuco numa aba vale para todas.
+    · Cada seção que muda com o filtro leva a etiqueta laranja 📍; o que é fixo (Brasil) leva etiqueta cinza.
 Identidade visual (regra 60-30-10 + status):
     60% neutros · 30% azul ardósia (estrutura, Brasil) · 10% laranja queimado (destaque do recorte)
     · cereja e verde reservados para status (abaixo/acima da meta, piora/melhora).
@@ -26,7 +27,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 DADOS = Path(__file__).parent / "dados"
-st.set_page_config(page_title="Saneamento básico no Brasil, 2017–2024", page_icon="💧", layout="wide")
+st.set_page_config(page_title="Saneamento Básico no Brasil, 2017–2024", page_icon="💧", layout="wide")
 
 # ==============================================================================================
 # 1. Identidade visual
@@ -75,6 +76,9 @@ h2, h3 {{ font-weight: 600 !important; color: {TEXTO}; }}
     color: {TEXTO}; margin: .4rem 0 1.2rem; box-shadow: 0 4px 12px rgba(16,24,40,.04); line-height: 1.55; }}
 .selo {{ display: inline-block; background: {LARANJA_FUNDO}; color: #8a3a05; border: 1px solid #f3c9a8;
     border-radius: 999px; padding: 4px 14px; font-size: .86rem; font-weight: 600; margin: .2rem 0 .6rem; }}
+.muda {{ display: inline-block; background: {LARANJA_FUNDO}; color: #8a3a05; border: 1px solid #f3c9a8;
+    border-radius: 999px; padding: 2px 10px; font-size: .78rem; font-weight: 600; margin-left: 8px; }}
+.barra-titulo {{ font-size: .88rem; color: {TEXTO2}; margin-bottom: .2rem; }}
 .fixo {{ display: inline-block; background: #eef0f4; color: {TEXTO2}; border-radius: 999px; padding: 2px 10px;
     font-size: .78rem; font-weight: 600; margin-left: 6px; }}
 .pergunta {{ color: {AZUL}; font-weight: 700; font-size: 1rem; margin: 1.2rem 0 .3rem; }}
@@ -90,10 +94,10 @@ h2, h3 {{ font-weight: 600 !important; color: {TEXTO}; }}
 # 2. Definições e funções auxiliares
 # ==============================================================================================
 IND = {
-    "agua": {"nome": "Atendimento de água", "curto": "Água", "meta": 99.0, "melhor": "maior"},
-    "esgoto": {"nome": "Atendimento de esgoto", "curto": "Esgoto", "meta": 90.0, "melhor": "maior"},
-    "tratamento": {"nome": "Esgoto tratado / água consumida", "curto": "Esgoto tratado", "meta": None, "melhor": "maior"},
-    "perdas": {"nome": "Perdas na distribuição", "curto": "Perdas", "meta": None, "melhor": "menor"},
+    "agua": {"nome": "Atendimento de Água", "curto": "Água", "meta": 99.0, "melhor": "maior"},
+    "esgoto": {"nome": "Atendimento de Esgoto", "curto": "Esgoto", "meta": 90.0, "melhor": "maior"},
+    "tratamento": {"nome": "Esgoto Tratado / Água Consumida", "curto": "Esgoto Tratado", "meta": None, "melhor": "maior"},
+    "perdas": {"nome": "Perdas na Distribuição", "curto": "Perdas", "meta": None, "melhor": "menor"},
 }
 REGIOES = ["Norte", "Nordeste", "Sudeste", "Sul", "Centro-Oeste"]
 PREP_REGIAO = {r: "no " + r for r in REGIOES}
@@ -152,6 +156,9 @@ def com_quebra(df, x="ano", y="valor"):
 
 def titulo(acao, pergunta_txt=""):
     """Título que traz a conclusão; a pergunta/unidade vai como subtítulo."""
+    def maiusc(t):                                                       # regra 3: começa com maiúscula
+        return t[:1].upper() + t[1:]
+    acao, pergunta_txt = maiusc(acao), maiusc(pergunta_txt)
     return f"<b>{acao}</b>" + (f"<br><span style='font-size:12px;color:{TEXTO2}'>{pergunta_txt}</span>" if pergunta_txt else "")
 
 
@@ -166,7 +173,7 @@ def visual(fig):
     return fig
 
 
-def serie_temporal(fig, y_titulo="% da população", censo=True, y_max=100, x_max=2024):
+def serie_temporal(fig, y_titulo="% da População", censo=True, y_max=100, x_max=2024):
     fig.add_vline(x=QUEBRA, line_dash="dot", line_color="#9ca3af")
     fig.add_annotation(x=QUEBRA, y=1.02, yref="paper", text="SNIS  |  SINISA", showarrow=False,
                        font=dict(size=11, color=TEXTO2), yanchor="bottom")
@@ -227,18 +234,24 @@ def tabela(df, **kw):
 
 
 def baixar(df, arquivo):
-    st.download_button("⬇ Baixar este recorte (CSV)", df.to_csv(index=False).encode("utf-8-sig"), arquivo, "text/csv",
+    st.download_button("⬇ Baixar Este Recorte (CSV)", df.to_csv(index=False).encode("utf-8-sig"), arquivo, "text/csv",
                        key=f"dl_{arquivo}")
 
 
-def pergunta(texto, fixo=False):
-    selo_fixo = "<span class='fixo'>Brasil · não muda com o recorte</span>" if fixo else ""
-    st.markdown(f"<div class='pergunta'>{texto}{selo_fixo}</div>", unsafe_allow_html=True)
+def pergunta(texto, fixo=False, muda=True):
+    """Título de seção com etiqueta: 📍 laranja = muda com o filtro; cinza = fixo (Brasil)."""
+    if fixo:
+        etiqueta = "<span class='fixo'>Brasil · Não Muda com o Filtro</span>"
+    elif muda:
+        etiqueta = f"<span class='muda'>📍 {globals().get('LOCAL_NOME', 'Brasil')}</span>"
+    else:
+        etiqueta = ""
+    st.markdown(f"<div class='pergunta'>{texto}{etiqueta}</div>", unsafe_allow_html=True)
 
 
 def aprender(itens):
     lis = "".join(f"<li>{i}</li>" for i in itens[:3])
-    st.markdown(f"<div class='aprender'><b>O que aprender com este gráfico</b><ul>{lis}</ul></div>",
+    st.markdown(f"<div class='aprender'><b>O que Aprender com Este Gráfico</b><ul>{lis}</ul></div>",
                 unsafe_allow_html=True)
 
 
@@ -329,7 +342,10 @@ uf, serie, grupos, proj, km, rd_uf, rd_mun, rd_reg, nomes, cob_uf, universo = ca
 painel = serie[serie["painel_fixo"]]
 UFS = sorted(uf.loc[uf["nivel"] == "UF", "UF"].unique())
 REGIAO_DA_UF = uf.loc[uf["nivel"] == "UF"].drop_duplicates("UF").set_index("UF")["regiao"].to_dict()
-NOME_GRUPO = grupos.drop_duplicates("grupo").set_index("grupo")["grupo_nome"].sort_index().to_dict()
+NOME_GRUPO = {1: "1 · Atendido: Água e Esgoto Altos, Perdas Baixas",          # rótulos (regra de maiúsculas)
+              2: "2 · Esgoto Baixo ou Ausente, Perdas Baixas",
+              3: "3 · Esgoto Baixo ou Ausente, Perdas Altas"}
+grupos["grupo_nome"] = grupos["grupo"].map(NOME_GRUPO)
 BR = uf[uf["nivel"] == "Brasil"].set_index("ano")
 UF_LARGA = {c: uf[uf["nivel"] == "UF"].pivot(index="UF", columns="ano", values=c) for c in IND}
 
@@ -344,62 +360,69 @@ def saltos(ind, ufs, limite=10.0):
 
 
 # ==============================================================================================
-# 4. Barra lateral: recorte global (Região › UF, Indicador) e informações
+# 4. Filtro do recorte (Região › UF, Indicador): uma barra no topo de cada aba, sincronizada entre as abas
 # ==============================================================================================
-def ao_mudar_regiao():
-    st.session_state["f_uf"] = "Todas"
+PADRAO = {"rec_reg": "Todas", "rec_uf": "Todas", "rec_ind": "esgoto"}
+for _k, _v in PADRAO.items():
+    st.session_state.setdefault(_k, _v)
+if st.session_state["rec_reg"] not in ["Todas"] + REGIOES:
+    st.session_state["rec_reg"] = "Todas"
+_ufs_validas = UFS if st.session_state["rec_reg"] == "Todas" else [u for u in UFS if REGIAO_DA_UF[u] == st.session_state["rec_reg"]]
+if st.session_state["rec_uf"] not in ["Todas"] + _ufs_validas:
+    st.session_state["rec_uf"] = "Todas"
+
+
+def sincronizar(aba, campo):
+    """Copia a escolha feita numa aba para o recorte comum (as outras abas leem dele)."""
+    st.session_state[f"rec_{campo}"] = st.session_state[f"{campo}_{aba}"]
+    if campo == "reg":
+        st.session_state["rec_uf"] = "Todas"
 
 
 def limpar_recorte():
-    st.session_state["f_reg"] = "Todas"
-    st.session_state["f_uf"] = "Todas"
-    st.session_state["f_ind"] = "esgoto"
+    st.session_state.update(PADRAO)
 
 
-with st.sidebar:
-    st.markdown("## 💧 Saneamento básico no Brasil")
-    st.caption("Estados e municípios, 2017–2024")
+def barra_filtro(aba, indicador=True, opcoes_ind=None, nota=""):
+    """Barra de filtro logo acima dos gráficos da aba; todas as abas compartilham a mesma escolha."""
+    opcoes_ind = opcoes_ind or list(IND)
+    reg = st.session_state["rec_reg"]
+    ufs_reg = UFS if reg == "Todas" else [u for u in UFS if REGIAO_DA_UF[u] == reg]
+    st.session_state[f"reg_{aba}"] = reg
+    st.session_state[f"uf_{aba}"] = st.session_state["rec_uf"]
+    if indicador:
+        st.session_state[f"ind_{aba}"] = (st.session_state["rec_ind"] if st.session_state["rec_ind"] in opcoes_ind
+                                          else opcoes_ind[-1])
     try:
         caixa = st.container(border=True)
     except TypeError:
         caixa = st.container()
     with caixa:
-        st.markdown("**🔎 Recorte** · vale para todas as abas")
-        reg_sel = st.selectbox("📍 Região", ["Todas"] + REGIOES, key="f_reg", on_change=ao_mudar_regiao,
-                               help="Filtra os dados de todas as abas. Ao trocar a região, a UF volta para 'Todas'.")
-        ufs_reg = UFS if reg_sel == "Todas" else [u for u in UFS if REGIAO_DA_UF[u] == reg_sel]
-        if st.session_state.get("f_uf", "Todas") not in ["Todas"] + ufs_reg:
-            st.session_state["f_uf"] = "Todas"
-        uf_sel = st.selectbox("📍 UF", ["Todas"] + ufs_reg, key="f_uf",
-                              format_func=lambda u: "Todas" if u == "Todas" else f"{u} · {UF_NOME[u][0]}",
-                              help="Mostra só as UFs da região escolhida. Filtra todas as abas.")
-        if "f_ind" not in st.session_state:
-            st.session_state["f_ind"] = "esgoto"
-        ind_sel = st.radio("📊 Indicador", list(IND), format_func=lambda c: IND[c]["curto"], key="f_ind",
-                           help="Vale para Evolução, Estados, Municípios e Metas 2033 (que só tem água e esgoto). "
-                                "A Visão geral mostra os quatro indicadores; Resíduos e drenagem tem indicadores próprios.")
+        st.markdown(f"<div class='barra-titulo'>🔎 <b>Filtro</b> · Muda as seções marcadas com 📍 "
+                    f"e vale também para as outras abas{(' · ' + nota) if nota else ''}</div>", unsafe_allow_html=True)
+        larguras = [1.1, 1.4, 2.6, 0.9] if indicador else [1.1, 1.4, 0.9]
+        cols = st.columns(larguras, vertical_alignment="bottom") if _tem_alinhamento() else st.columns(larguras)
+        cols[0].selectbox("📍 Região", ["Todas"] + REGIOES, key=f"reg_{aba}", on_change=sincronizar, args=(aba, "reg"))
+        cols[1].selectbox("📍 UF", ["Todas"] + ufs_reg, key=f"uf_{aba}", on_change=sincronizar, args=(aba, "uf"),
+                          format_func=lambda u: "Todas" if u == "Todas" else f"{u} · {UF_NOME[u][0]}")
+        if indicador:
+            cols[2].radio("📊 Indicador", opcoes_ind, format_func=lambda c: IND[c]["curto"], key=f"ind_{aba}",
+                          horizontal=True, on_change=sincronizar, args=(aba, "ind"))
         try:
-            st.button("↺ Limpar recorte", on_click=limpar_recorte, width="stretch")
+            cols[-1].button("↺ Limpar", key=f"limpar_{aba}", on_click=limpar_recorte, width="stretch")
         except TypeError:
-            st.button("↺ Limpar recorte", on_click=limpar_recorte, use_container_width=True)
-    with st.expander("ⓘ Sobre os dados"):
-        st.markdown(f"""
-<div class="numero-base">8 anos</div><div class="rotulo-base">2017–2024 · SNIS (2017–2022) e SINISA (2023–2024), Ministério das Cidades</div>
-<div class="numero-base">27 UFs</div><div class="rotulo-base">26 estados e o Distrito Federal</div>
-<div class="numero-base">{len(universo):,}</div><div class="rotulo-base">municípios na base</div>
-<div class="numero-base">{len(serie):,}</div><div class="rotulo-base">registros anuais de água e esgoto</div>
-<div class="numero-base">647</div><div class="rotulo-base">planilhas originais integradas</div>
-""".replace(",", "."), unsafe_allow_html=True)
-        st.markdown("**Metas de 2033** (Lei 14.026/2020): 99% da população com água e 90% com coleta e tratamento "
-                    "de esgoto.")
-    with st.expander("⚠ Limitações"):
-        st.markdown("- Dados autodeclarados pelos prestadores, sem auditoria.\n"
-                    "- Quebras de série em 2022 (Censo) e 2023 (SINISA).\n"
-                    "- Esgoto medido só como rede pública: fossas sépticas não entram.\n"
-                    "- Grupos do K-Means com estrutura moderada (silhueta 0,36).\n"
-                    "- Projeção é cenário, não previsão.\n"
-                    "- Investimento em valores correntes.")
-    st.caption("Projeto Integrador IV — IESB, 2026 · Eduardo Alves de Araújo")
+            cols[-1].button("↺ Limpar", key=f"limpar_{aba}", on_click=limpar_recorte, use_container_width=True)
+
+
+def _tem_alinhamento():
+    try:
+        import inspect
+        return "vertical_alignment" in inspect.signature(st.columns).parameters
+    except Exception:
+        return False
+
+
+reg_sel, uf_sel, ind_sel = st.session_state["rec_reg"], st.session_state["rec_uf"], st.session_state["rec_ind"]
 
 # Recorte derivado
 UF_R = None if uf_sel == "Todas" else uf_sel
@@ -415,30 +438,23 @@ LOC = uf[uf["UF"] == LOCAL_ID].set_index("ano")
 COD_R = set(universo.loc[universo["UF"].isin(UFS_R), "cod6"])
 
 
-def selo(extra=""):
-    rec = "Brasil" if LOCAL_ID == "BR" else (f"{REG_R} › {UF_NOME[UF_R][0]}" if UF_R else REG_R)
-    txt = f"🔎 Recorte: {rec}" + (f" · {extra}" if extra else "")
-    st.markdown(f"<span class='selo'>{txt}</span>", unsafe_allow_html=True)
-
-
-def filtros_locais():
-    """Faixa com os filtros que só valem para a aba."""
+def caixa():
+    """Moldura do simulador (o único controle que fica dentro de uma aba)."""
     try:
         return st.container(border=True)
     except TypeError:
         return st.container()
 
 
-st.title("Evolução do saneamento básico no Brasil, 2017–2024")
-st.caption("Água, esgoto, resíduos sólidos e drenagem urbana · estados e municípios · SNIS e SINISA")
-abas = st.tabs(["🧭 Visão geral", "📈 Evolução", "🗺️ Estados", "🏙️ Municípios", "🧩 Perfis dos municípios",
-                "♻️ Resíduos e drenagem", "🎯 Metas 2033"])
+st.title("Evolução do Saneamento Básico no Brasil, 2017–2024")
+st.caption("Água, Esgoto, Resíduos Sólidos e Drenagem Urbana · Estados e Municípios · SNIS e SINISA")
+abas = st.tabs(["🧭 Visão Geral", "🗺️ Estados e Regiões", "🏙️ Municípios", "♻️ Resíduos e Drenagem", "🎯 Metas 2033"])
 
 # ==============================================================================================
 # Aba 1 · Visão geral — o cenário é bom ou ruim?
 # ==============================================================================================
 with abas[0]:
-    selo("a Visão geral mostra os quatro indicadores")
+    barra_filtro("vg", indicador=False, nota="a Visão Geral mostra os quatro indicadores")
     e24, e23, e17, e21 = (LOC.loc[a, "esgoto"] for a in (2024, 2023, 2017, 2021))
     a24, a17, a21 = (LOC.loc[a, "agua"] for a in (2024, 2017, 2021))
     ritmo_e = (e21 - e17) / 4
@@ -469,8 +485,8 @@ with abas[0]:
         aviso_cob = (f" <i>Atenção: em 2024, só {fmt(cob_uf[2024][UF_R], 0)}% dos municípios da UF informaram dados; "
                      "o valor do ano representa apenas esses municípios.</i>")
     st.markdown(
-        f"<div class='mensagem'>Entre 2017 e 2024, o saneamento {LOCAL_PREP} {frase_ritmo}{desig}. O esgoto chegou a "
-        f"<b>{fmt(e24)}%</b> da população e {frase_gap}; {frase_agua}. {frase_meta[0].upper() + frase_meta[1:]}."
+        f"<div class='mensagem'>De 2017 a 2021, trecho comparável do SNIS, o saneamento {LOCAL_PREP} {frase_ritmo}{desig}. "
+        f"Em 2024, o esgoto chegou a <b>{fmt(e24)}%</b> da população e {frase_gap}; {frase_agua}. {frase_meta[0].upper() + frase_meta[1:]}."
         f"{aviso_cob}</div>", unsafe_allow_html=True)
 
     pergunta(f"O cenário é bom ou ruim? ({LOCAL_NOME}, 2024)")
@@ -494,7 +510,7 @@ with abas[0]:
                   ref=BR[c].to_dict() if LOCAL_ID != "BR" else None)
         fim.append((IND[c]["curto"], s.get(2024), cor, c in ("agua", "esgoto")))
     fig.add_hline(y=90, line_dash="dash", line_color=LARANJA, opacity=.45,
-                  annotation_text="Meta de esgoto: 90%", annotation_position="top left",
+                  annotation_text="Meta de Esgoto: 90%", annotation_position="top left",
                   annotation_font=dict(color=LARANJA, size=11))
     serie_temporal(fig)
     rotulos_fim(fig, fim)
@@ -505,124 +521,45 @@ with abas[0]:
     n24 = serie[(serie["ano"] == 2024) & serie["cod6"].isin(COD_R)]
     rd24 = rd_mun[(rd_mun["ano"] == 2024) & rd_mun["cod6"].isin(COD_R)]
     tot = max(len(COD_R), 1)
-    st.caption(f"**Cobertura da pesquisa {LOCAL_PREP}, 2024** (% dos municípios com dados): água "
+    st.caption(f"**Cobertura da Pesquisa {LOCAL_PREP}, 2024** (% dos municípios com dados): água "
                f"{fmt(n24['agua'].notna().sum() / tot * 100, 0)}% · esgoto (rede declarada) "
                f"{fmt(n24['esgoto'].notna().sum() / tot * 100, 0)}% · resíduos {fmt(rd24['coleta'].notna().sum() / tot * 100, 0)}% "
                f"· drenagem {fmt(rd24['rede_pluvial'].notna().sum() / tot * 100, 0)}%. " + NOTA_AGREGADO)
 
-    pergunta("Principais achados", fixo=True)
+    pergunta("Principais Achados", fixo=True)
     inv17, inv24 = BR.loc[2017, "investimento_hab"], BR.loc[2024, "investimento_hab"]
     reg24 = uf[(uf["nivel"] == "Região") & (uf["ano"] == 2024)].set_index("UF")["esgoto"]
     achados = [
-        ("📉 Avanço lento", f"De 2017 a 2021, a água variou {pp(BR.loc[2021, 'agua'] - BR.loc[2017, 'agua'])} e o esgoto "
+        ("📉 Avanço Lento", f"De 2017 a 2021, a água variou {pp(BR.loc[2021, 'agua'] - BR.loc[2017, 'agua'])} e o esgoto "
                            f"{pp(BR.loc[2021, 'esgoto'] - BR.loc[2017, 'esgoto'])}; as perdas pioraram "
                            f"{pp(BR.loc[2021, 'perdas'] - BR.loc[2017, 'perdas'])}."),
-        ("🗺️ Desigualdade persistente", f"Em 2024, o esgoto atende {fmt(reg24.max(), 0)}% da população {PREP_REGIAO[reg24.idxmax()]} "
+        ("🗺️ Desigualdade Persistente", f"Em 2024, o esgoto atende {fmt(reg24.max(), 0)}% da população {PREP_REGIAO[reg24.idxmax()]} "
                                         f"e {fmt(reg24.min(), 0)}% {PREP_REGIAO[reg24.idxmin()]}."),
-        ("💰 Investimento dobrou", f"De R\\$ {fmt(inv17, 0)} para R\\$ {fmt(inv24, 0)} por habitante (valores correntes), "
+        ("💰 Investimento Dobrou", f"De R\\$ {fmt(inv17, 0)} para R\\$ {fmt(inv24, 0)} por habitante (valores correntes), "
                                   "sem aceleração proporcional do atendimento."),
-        ("⚠ Leia com cuidado", "Dados autodeclarados; em 2024 só 16% dos municípios do Piauí informaram. "
+        ("⚠ Leia com Cuidado", "Dados autodeclarados; em 2024 só 16% dos municípios do Piauí informaram. "
                               "Esgoto mede só rede pública, sem fossas sépticas."),
     ]
     for col, (t, d) in zip(st.columns(4), achados):
         col.markdown(f"<div class='cartao'><b>{t}</b><br><span class='sub'>{d}</span></div>", unsafe_allow_html=True)
 
 # ==============================================================================================
-# Aba 2 · Evolução — está melhorando?
+# Aba 2 · Estados e Regiões — onde está o problema e está melhorando?
 # ==============================================================================================
 with abas[1]:
+    barra_filtro("est", nota="mapa e ranking em 2024, o dado mais recente")
     ind = ind_sel
-    selo(f"Indicador: {IND[ind]['curto']}")
-    fig = go.Figure()
-    fim = []
-    ref = BR[ind].to_dict()
-    for r in REGIOES:
-        dest = (r == REG_R) and not UF_R
-        cor = LARANJA if dest else (AZUL_MEDIO if r == REG_R else CINZA)
-        s = linha(fig, uf[(uf["nivel"] == "Região") & (uf["UF"] == r)].rename(columns={ind: "valor"}), r, cor,
-                  4 if dest else (2.5 if r == REG_R else 1.8), "dash" if (r == REG_R and UF_R) else "solid", ref=ref)
-        fim.append((r, s.get(2024), LARANJA if dest else (AZUL_MEDIO if r == REG_R else CINZA_ESC), dest or r == REG_R))
-    if UF_R:
-        s = linha(fig, uf[uf["UF"] == UF_R].rename(columns={ind: "valor"}), UF_R, LARANJA, 4, ref=ref)
-        fim.append((UF_NOME[UF_R][0], s.get(2024), LARANJA, True))
-    s = linha(fig, BR.reset_index().rename(columns={ind: "valor"}), "Brasil", AZUL, 4.5)
-    fim.append(("Brasil", s.get(2024), AZUL, True))
-    if IND[ind]["meta"]:
-        fig.add_hline(y=IND[ind]["meta"], line_dash="dash", line_color=CINZA_ESC,
-                      annotation_text=f"Meta 2033: {IND[ind]['meta']:.0f}%", annotation_position="top left")
-    serie_temporal(fig)
-    rotulos_fim(fig, fim)
-    d_br = BR.loc[2021, ind] - BR.loc[2017, ind]
-    if LOCAL_ID == "BR":
-        acao = f"{IND[ind]['curto']} no Brasil: {pp(d_br)} de 2017 a 2021 e {pp(BR.loc[2024, ind] - BR.loc[2023, ind])} de 2023 a 2024"
-    else:
-        d_l = LOC.loc[2021, ind] - LOC.loc[2017, ind]
-        melhor_que = (d_l > d_br) if IND[ind]["melhor"] == "maior" else (d_l < d_br)
-        acao = (f"{IND[ind]['curto']} {LOCAL_PREP}: {pp(d_l)} de 2017 a 2021, "
-                f"{'melhor' if melhor_que else 'pior'} que o Brasil ({pp(d_br)})")
-    fig.update_layout(title=titulo(acao, "% · regiões em cinza, Brasil em azul, recorte em laranja"), height=500)
-    grafico(fig)
-
-    r24 = uf[(uf["nivel"] == "Região") & (uf["ano"] == 2024)].set_index("UF")[ind]
-    melhor = r24.idxmax() if IND[ind]["melhor"] == "maior" else r24.idxmin()
-    pior = r24.idxmin() if IND[ind]["melhor"] == "maior" else r24.idxmax()
-    itens = [f"Em 2024, a melhor região é o <b>{melhor}</b> ({fmt(r24[melhor])}%) e a pior, o <b>{pior}</b> "
-             f"({fmt(r24[pior])}%): {fmt(abs(r24[melhor] - r24[pior]))} pontos de distância."]
-    if LOCAL_ID != "BR":
-        itens.append(f"{LOCAL_NOME}: {fmt(LOC.loc[2024, ind])}% em 2024, {pp(LOC.loc[2024, ind] - BR.loc[2024, ind])} "
-                     "em relação ao Brasil.")
-    if IND[ind]["meta"]:
-        na_meta = [r for r in REGIOES if r24[r] >= IND[ind]["meta"]]
-        itens.append(f"Regiões na meta de {IND[ind]['meta']:.0f}%: <b>{', '.join(na_meta) if na_meta else 'nenhuma'}</b>.")
-    aprender(itens)
-
-    with st.expander("Comparar UFs no tempo"):
-        padrao = [u for u in ([UF_R] if UF_R else []) + ["SP", "PA"] if u in UFS][:3]
-        escolhidos = st.multiselect("UFs", UFS, default=padrao, key=f"cmp_{UF_R}")
-        fig = go.Figure()
-        fim = []
-        for i, u in enumerate(escolhidos):
-            cor = [LARANJA, AZUL_MEDIO, CINZA_ESC, "#8f6b4a", "#6a89a9"][i % 5]
-            s = linha(fig, uf[uf["UF"] == u].rename(columns={ind: "valor"}), u, cor, 3, ref=ref)
-            fim.append((u, s.get(2024), cor, True))
-        s = linha(fig, BR.reset_index().rename(columns={ind: "valor"}), "Brasil", AZUL, 3, "dash")
-        fim.append(("Brasil", s.get(2024), AZUL, True))
-        serie_temporal(fig)
-        rotulos_fim(fig, fim)
-        fig.update_layout(height=400, title=titulo(f"{IND[ind]['curto']}: UFs selecionadas", "%"))
-        grafico(fig)
-        alerta = saltos(ind, escolhidos)
-        if alerta:
-            st.warning("⚠️ **Variação anual acima de 10 p.p. dentro do mesmo sistema:** " +
-                       "; ".join(f"{u} {a0}→{a1}: {pp(v)}" for u, a0, a1, v in alerta) +
-                       ". Saltos assim raramente são obras: em geral vêm de revisões de cadastro, da troca para a "
-                       "população do Censo (2021→2022) ou de baixa cobertura da pesquisa.")
-    tab = (uf[uf["nivel"].isin(["Brasil", "Região"])].pivot(index="UF", columns="ano", values=ind)
-           .reindex(["BR"] + REGIOES).rename(index={"BR": "Brasil"}))
-    tab["Δ 2017–2021"] = tab[2021] - tab[2017]
-    tab["Δ 2023–2024"] = tab[2024] - tab[2023]
-    with st.expander("Tabela: Brasil e regiões, ano a ano"):
-        tabela(tab.style.format("{:.1f}"))
-        baixar(tab.reset_index().rename(columns={"UF": "local"}), f"regioes_{ind}.csv")
-    st.caption(NOTA_SERIE)
-
-# ==============================================================================================
-# Aba 3 · Estados — onde está o problema?
-# ==============================================================================================
-with abas[2]:
-    ind = ind_sel
-    selo(f"Indicador: {IND[ind]['curto']}")
-    with filtros_locais():
-        ano = st.selectbox("📅 Ano (só nesta aba: mapa e ranking)", ANOS[::-1], key="ano_uf")
+    ano = 2024
     sistema = "SNIS" if ano <= 2022 else "SINISA"
     todas = uf[(uf["nivel"] == "UF") & (uf["ano"] == ano)][["UF", "regiao", ind]].dropna().copy()
     todas["cobertura"] = todas["UF"].map(cob_uf[ano]) if ano in cob_uf.columns else np.nan
+    todas["v2017"] = todas["UF"].map(UF_LARGA[ind][2017])
     d = todas[todas["UF"].isin(UFS_R if not UF_R else [u for u in UFS if REGIAO_DA_UF[u] == REG_R])].copy()
     asc = IND[ind]["melhor"] == "maior"
     ordem = d.sort_values(ind, ascending=not asc)["UF"].tolist()         # da melhor para a pior
     meta = IND[ind]["meta"]
 
-    # Cartão da UF do recorte, com contexto da região e do Brasil
+    # Cartão da UF do filtro, com contexto da região e do Brasil
     if UF_R and UF_R in d["UF"].tolist():
         v = d.set_index("UF")[ind][UF_R]
         cobv = d.set_index("UF")["cobertura"][UF_R]
@@ -633,17 +570,17 @@ with abas[2]:
         k1.caption(f"{REG_R}: {fmt(v_reg)}% · Brasil: {fmt(v_br)}%")
         k2.metric(f"Posição entre as UFs do {REG_R}", f"{ordem.index(UF_R) + 1}ª de {len(ordem)}")
         k2.caption(f"Entre as 27 UFs: {todas.sort_values(ind, ascending=not asc)['UF'].tolist().index(UF_R) + 1}ª")
-        k3.metric("Cobertura da pesquisa", f"{fmt(cobv, 0)}%" if pd.notna(cobv) else "—",
+        k3.metric("Cobertura da Pesquisa", f"{fmt(cobv, 0)}%" if pd.notna(cobv) else "—",
                   help="% dos municípios da UF com dado de água neste ano")
         if meta:
-            k4.metric(f"Distância da meta ({meta:.0f}%)", pp(v - meta))
+            k4.metric(f"Distância da Meta ({meta:.0f}%)", pp(v - meta))
             k4.caption("✅ meta atingida" if v >= meta else "Abaixo da meta")
         else:
             k4.metric("Mediana das UFs", f"{fmt(todas[ind].median())}%")
 
     c_mapa, c_rank = st.columns([1.15, 1])
     with c_mapa:
-        pergunta("Onde está o problema?")
+        pergunta(f"{IND[ind]['curto']}: onde está o problema?")
         geo = carregar_geojson()
         if geo is not None:
             escala = ESCALA_AZUL if asc else ESCALA_AZUL[::-1]
@@ -656,8 +593,9 @@ with abas[2]:
             larg = [2.5 if u == UF_R else 0.7 for u in d["UF"]]
             corl = [LARANJA if u == UF_R else "white" for u in d["UF"]]
             hov = [f"<b>{u} · {UF_NOME[u][0]}</b> ({r})<br>{IND[ind]['curto']} {ano}: {fmt(v)}%"
+                   + (f"<br>Em 2017: {fmt(v17)}% (SNIS)" if pd.notna(v17) else "")
                    + (f"<br>Cobertura da pesquisa: {fmt(c, 0)}%" if pd.notna(c) else "")
-                   for u, r, v, c in zip(d["UF"], d["regiao"], d[ind], d["cobertura"])]
+                   for u, r, v, c, v17 in zip(d["UF"], d["regiao"], d[ind], d["cobertura"], d["v2017"])]
             fig.add_trace(go.Choropleth(geojson=geo, locations=d["UF"], featureidkey="properties.sigla", z=d[ind],
                                         zmin=0 if ind != "perdas" else 20, zmax=100 if ind != "perdas" else 70,
                                         colorscale=escala, marker_line_color=corl, marker_line_width=larg,
@@ -671,7 +609,8 @@ with abas[2]:
             fig.update_layout(height=600, title=titulo(acao, f"% da população · {sistema} · azul escuro = melhor"),
                               margin=dict(l=0, r=0, t=70, b=0))
             grafico(fig)
-            st.caption("UFs extensas dominam o mapa; compare os valores no ranking ao lado.")
+            st.caption("UFs extensas dominam o mapa; compare os valores no ranking ao lado. Passe o mouse sobre a UF "
+                       "para ver também o valor de 2017; a evolução ano a ano está logo abaixo.")
         else:
             st.info("O mapa não pôde ser carregado (arquivo de contornos ausente). O ranking ao lado mostra os mesmos dados.")
     with c_rank:
@@ -690,7 +629,7 @@ with abas[2]:
         rot = f"UFs do {REG_R}" if REG_R else "27 UFs"
         fig.update_layout(height=max(360, 30 * len(dd) + 130), xaxis_title="%", yaxis_title="", showlegend=False,
                           xaxis_range=[0, 115], title=titulo(f"Ranking · {rot}, {ano}",
-                                                            "laranja = UF do recorte" if UF_R else "melhor no topo"),
+                                                            "laranja = UF do filtro" if UF_R else "melhor no topo"),
                           margin=dict(l=10, r=30, t=70, b=40))
         grafico(fig)
 
@@ -720,28 +659,179 @@ with abas[2]:
     larga.insert(0, "Região", larga.index.map(REGIAO_DA_UF))
     larga["Δ 2017–2021"] = larga[2021] - larga[2017]
     larga["Δ 2023–2024"] = larga[2024] - larga[2023]
-    with st.expander("Tabela por UF, ano a ano"):
+    with st.expander("Tabela por UF, Ano a Ano"):
         tabela(larga.style.format("{:.1f}", subset=[c for c in larga.columns if c != "Região"]))
         baixar(larga.reset_index(), f"ufs_{ind}_{LOCAL_ID}.csv")
+
+# ==============================================================================================
+# Aba 2 (continuação) · evolução no tempo
+# ==============================================================================================
+with abas[1]:
+    st.divider()
+    ind = ind_sel
+    pergunta(f"{IND[ind]['curto']}: está melhorando?")
+    fig = go.Figure()
+    fim = []
+    ref = BR[ind].to_dict()
+    for r in REGIOES:
+        dest = (r == REG_R) and not UF_R
+        cor = LARANJA if dest else (AZUL_MEDIO if r == REG_R else CINZA)
+        s = linha(fig, uf[(uf["nivel"] == "Região") & (uf["UF"] == r)].rename(columns={ind: "valor"}), r, cor,
+                  4 if dest else (2.5 if r == REG_R else 1.8), "dash" if (r == REG_R and UF_R) else "solid", ref=ref)
+        fim.append((r, s.get(2024), LARANJA if dest else (AZUL_MEDIO if r == REG_R else CINZA_ESC), dest or r == REG_R))
+    if UF_R:
+        s = linha(fig, uf[uf["UF"] == UF_R].rename(columns={ind: "valor"}), UF_R, LARANJA, 4, ref=ref)
+        fim.append((UF_NOME[UF_R][0], s.get(2024), LARANJA, True))
+    s = linha(fig, BR.reset_index().rename(columns={ind: "valor"}), "Brasil", AZUL, 4.5)
+    fim.append(("Brasil", s.get(2024), AZUL, True))
+    if IND[ind]["meta"]:
+        fig.add_hline(y=IND[ind]["meta"], line_dash="dash", line_color=CINZA_ESC,
+                      annotation_text=f"Meta 2033: {IND[ind]['meta']:.0f}%", annotation_position="top left")
+    serie_temporal(fig)
+    rotulos_fim(fig, fim)
+    d_br = BR.loc[2021, ind] - BR.loc[2017, ind]
+    if LOCAL_ID == "BR":
+        acao = f"{IND[ind]['curto']} no Brasil: {pp(d_br)} de 2017 a 2021 e {pp(BR.loc[2024, ind] - BR.loc[2023, ind])} de 2023 a 2024"
+    else:
+        d_l = LOC.loc[2021, ind] - LOC.loc[2017, ind]
+        melhor_que = (d_l > d_br) if IND[ind]["melhor"] == "maior" else (d_l < d_br)
+        acao = (f"{IND[ind]['curto']} {LOCAL_PREP}: {pp(d_l)} de 2017 a 2021, "
+                f"{'melhor' if melhor_que else 'pior'} que o Brasil ({pp(d_br)})")
+    fig.update_layout(title=titulo(acao, "% · regiões em cinza, Brasil em azul, filtro em laranja"), height=500)
+    grafico(fig)
+
+    r24 = uf[(uf["nivel"] == "Região") & (uf["ano"] == 2024)].set_index("UF")[ind]
+    melhor = r24.idxmax() if IND[ind]["melhor"] == "maior" else r24.idxmin()
+    pior = r24.idxmin() if IND[ind]["melhor"] == "maior" else r24.idxmax()
+    itens = [f"Em 2024, a melhor região é o <b>{melhor}</b> ({fmt(r24[melhor])}%) e a pior, o <b>{pior}</b> "
+             f"({fmt(r24[pior])}%): {fmt(abs(r24[melhor] - r24[pior]))} pontos de distância."]
+    if LOCAL_ID != "BR":
+        itens.append(f"{LOCAL_NOME}: {fmt(LOC.loc[2024, ind])}% em 2024, {pp(LOC.loc[2024, ind] - BR.loc[2024, ind])} "
+                     "em relação ao Brasil.")
+    if IND[ind]["meta"]:
+        na_meta = [r for r in REGIOES if r24[r] >= IND[ind]["meta"]]
+        itens.append(f"Regiões na meta de {IND[ind]['meta']:.0f}%: <b>{', '.join(na_meta) if na_meta else 'nenhuma'}</b>.")
+    aprender(itens)
+
+    tab = (uf[uf["nivel"].isin(["Brasil", "Região"])].pivot(index="UF", columns="ano", values=ind)
+           .reindex(["BR"] + REGIOES).rename(index={"BR": "Brasil"}))
+    tab["Δ 2017–2021"] = tab[2021] - tab[2017]
+    tab["Δ 2023–2024"] = tab[2024] - tab[2023]
+    with st.expander("Tabela: Brasil e Regiões, Ano a Ano"):
+        tabela(tab.style.format("{:.1f}"))
+        baixar(tab.reset_index().rename(columns={"UF": "local"}), f"regioes_{ind}.csv")
     st.caption(NOTA_SERIE)
 
 # ==============================================================================================
-# Aba 4 · Municípios — como o meu município se compara?
+# Aba 3 · Municípios — que tipos de município existem e como o meu se compara?
 # ==============================================================================================
-with abas[3]:
+with abas[2]:
+    barra_filtro("mun", nota="o indicador muda só o gráfico do município, mais abaixo")
+    pergunta("Que tipos de município existem?")
+    G = grupos[grupos["UF"].isin(UFS_R)]
+    descr = G.groupby("grupo").agg(n=("cod6", "size"), pop=("populacao", "sum"), agua=("agua", "median"),
+                                   esgoto=("esgoto", "median"), perdas=("perdas", "median"),
+                                   sem=("sem_rede_declarada", "mean")).reindex([1, 2, 3])
+    textos = {1: "Água e esgoto altos, perdas baixas.", 2: "Água intermediária, quase sempre sem rede de esgoto, perdas baixas.",
+              3: "Menor atendimento de água, sem rede de esgoto e perdas altas."}
+    for col, k in zip(st.columns(3), [1, 2, 3]):
+        r = descr.loc[k]
+        if pd.isna(r["n"]):
+            col.markdown(f"<div class='cartao' style='border-top:5px solid {COR_GRUPO[k]}'><b>{NOME_GRUPO[k]}</b><br>"
+                         f"<span class='sub'>Nenhum município deste grupo {LOCAL_PREP}.</span></div>", unsafe_allow_html=True)
+            continue
+        col.markdown(f"""<div class="cartao" style="border-top:5px solid {COR_GRUPO[k]}">
+<b>{NOME_GRUPO[k]}</b><br><span class="sub">{textos[k]}</span><br><br>
+<span class="num"><b>{fmt(r['n'], 0)}</b> municípios ({fmt(r['n'] / len(G) * 100, 0)}% {LOCAL_PREP}) · <b>{fmt(r['pop'] / 1e6)}</b> mi hab.<br>
+água {fmt(r['agua'])}% · esgoto {fmt(r['esgoto'])}% · perdas {fmt(r['perdas'])}% · {fmt(r['sem'] * 100, 0)}% sem rede de esgoto</span>
+</div>""", unsafe_allow_html=True)
+    with st.expander("ℹ️ Como Ler os Grupos e Por que K = 3"):
+        st.markdown("A silhueta de **K = 2** (0,358) e a de **K = 3** (0,357) praticamente empatam, e o índice de "
+                    "Davies-Bouldin é até um pouco pior em K = 3. Escolheu-se K = 3 pela interpretação: o terceiro grupo "
+                    "separa, entre os municípios sem rede de esgoto, os que **perdem muita água**. Os grupos são estáveis "
+                    "(ARI mínimo de 0,99 com 10 sementes). Silhueta em torno de 0,36 indica estrutura moderada: os "
+                    "municípios formam um contínuo. Sem rede pública declarada, o esgoto entra como zero; fossas sépticas "
+                    "não são medidas.")
+        fig = go.Figure(go.Scatter(x=km["K"], y=km["silhueta"], mode="lines+markers", line=dict(color=AZUL, width=3),
+                                   hovertemplate="K = %{x}: silhueta %{y:.3f}<extra></extra>"))
+        fig.add_vline(x=3, line_dash="dot", line_color=LARANJA, annotation_text="K Escolhido")
+        fig.update_layout(height=280, xaxis_title="K (Número de Grupos)", yaxis_title="Silhueta Média",
+                          title=titulo("Silhueta: K = 2 e K = 3 empatam", "maior é melhor"))
+        grafico(fig)
+
+    pergunta("Como os municípios se distribuem?")
+    ex, ey = "esgoto", "perdas"                      # par que melhor separa os 3 grupos
+    cmap = {NOME_GRUPO[k]: COR_GRUPO[k] for k in NOME_GRUPO}
+    fig = px.scatter(G.sort_values("grupo"), x=ex, y=ey, color="grupo_nome",
+                     hover_name="municipio", hover_data={"UF": True, "agua": ":.1f", "esgoto": ":.1f", "perdas": ":.1f",
+                                                         "grupo_nome": False},
+                     color_discrete_map=cmap, opacity=.6, category_orders={"grupo_nome": list(NOME_GRUPO.values())},
+                     labels={"agua": "Água (%)", "esgoto": "Esgoto (%)", "perdas": "Perdas (%)", "UF": "UF"})
+    fig.update_traces(marker=dict(size=6))
+    n1 = descr.loc[1, "n"] if pd.notna(descr.loc[1, "n"]) else 0
+    p1 = descr.loc[1, "pop"] / descr["pop"].sum() * 100 if descr["pop"].sum() else np.nan
+    fig.update_layout(height=520, xaxis_title=f"{nome(ex)} (%)", yaxis_title=f"{nome(ey)} (%)", showlegend=True,
+                      xaxis_range=[-3, 103], yaxis_range=[-3, 103],
+                      title=titulo(f"{fmt(n1 / max(len(G), 1) * 100, 0)}% dos municípios {LOCAL_PREP} estão no grupo atendido, "
+                                   f"com {fmt(p1, 0)}% da população", f"{len(G):,} municípios em 2024".replace(",", ".")))
+    grafico(fig)
+    g3 = G[G["grupo"] == 3].groupby("UF" if REG_R else "regiao").size()
+    base3 = G.groupby("UF" if REG_R else "regiao").size()
+    sh3 = (g3 / base3 * 100).dropna()
+    st.caption("Clique num grupo da legenda para escondê-lo ou mostrá-lo; clique duas vezes para ver só ele.")
+    itens = ["Os grupos 2 e 3 ficam colados no esgoto zero (sem rede declarada); o que os separa é a eficiência: "
+             "a fronteira entre eles fica em torno de 40% de perdas."]
+    if len(sh3) and not UF_R:
+        itens.append(f"O grupo 3 (perdas altas) pesa mais {('em ' + sh3.idxmax()) if REG_R else PREP_REGIAO[sh3.idxmax()]}: "
+                     f"{fmt(sh3.max(), 0)}% dos municípios.")
+    itens.append(f"O grupo atendido reúne {fmt(p1, 0)}% da população {LOCAL_PREP} em "
+                 f"{fmt(n1 / max(len(G), 1) * 100, 0)}% dos municípios: atendimento concentrado nas cidades maiores.")
+    aprender(itens)
+
+    pergunta("Onde está cada perfil?")
+    dim = "UF" if REG_R else "regiao"
+    ordem_dim = UFS_R if REG_R else REGIOES
+    dist = (pd.crosstab(G[dim], G["grupo"], normalize="index") * 100).reindex(ordem_dim).dropna(how="all")
+    fig = go.Figure()
+    for k in [1, 2, 3]:
+        if k in dist.columns:
+            fig.add_trace(go.Bar(y=dist.index, x=dist[k], name=NOME_GRUPO[k], orientation="h",
+                                 marker_color=COR_GRUPO[k],
+                                 hovertemplate=f"%{{y}} · grupo {k}: %{{x:.0f}}% dos municípios<extra></extra>"))
+    fig.update_layout(barmode="stack", height=max(300, 34 * len(dist) + 120), xaxis_title="% dos Municípios",
+                      showlegend=True, xaxis_range=[0, 100],
+                      title=titulo("Distribuição dos perfis " + ("por UF" if REG_R else "por região"), "% dos municípios"))
+    grafico(fig)
+    with st.expander("Evolução das Perdas por Perfil (Medianas, 2017–2024)"):
+        ind_e = "perdas"
+        ev = serie[serie["cod6"].isin(G["cod6"])].dropna(subset=["grupo"]).groupby(["grupo", "ano"])[ind_e].median().reset_index()
+        fig = go.Figure()
+        fim = []
+        for k in [1, 2, 3]:
+            s = linha(fig, ev[ev["grupo"] == k].rename(columns={ind_e: "valor"}), f"Grupo {k}", COR_GRUPO[k], 3)
+            fim.append((f"Grupo {k}", s.get(2024), COR_GRUPO[k], True))
+        serie_temporal(fig, censo=False)
+        rotulos_fim(fig, fim)
+        fig.update_layout(height=380, title=titulo("Perdas na distribuição: mediana por perfil", "% da água produzida"))
+        grafico(fig)
+    with st.expander("Tabela dos Municípios e Download"):
+        tt = G[["municipio", "UF", "agua", "esgoto", "perdas", "grupo_nome"]].rename(columns={
+            "municipio": "Município", "agua": "Água (%)", "esgoto": "Esgoto (%)", "perdas": "Perdas (%)", "grupo_nome": "Perfil"})
+        tabela(tt.sort_values(["UF", "Município"]), hide_index=True)
+        baixar(tt, f"perfis_{LOCAL_ID}.csv")
+
+# ==============================================================================================
+# Aba 3 (continuação) · busca do município
+# ==============================================================================================
+with abas[2]:
+    st.divider()
     ind = ind_sel
-    selo(f"Indicador: {IND[ind]['curto']}")
-    with filtros_locais():
-        c1, c2 = st.columns([1, 3])
-        if UF_R:
-            uf_m = UF_R
-            c1.markdown(f"<div style='padding-top:.5rem'>UF do recorte:<br><b>{UF_R} · {UF_NOME[UF_R][0]}</b></div>",
-                        unsafe_allow_html=True)
-        else:
-            uf_m = c1.selectbox("UF", UFS_R, key=f"mun_uf_{REG_R}", format_func=lambda u: f"{u} · {UF_NOME[u][0]}")
-        lista = nomes[nomes["UF"] == uf_m].sort_values("municipio")
-        cod = c2.selectbox("🏙️ Município (digite para buscar)", lista.index.tolist(),
-                           format_func=lambda c: lista.loc[c, "municipio"], key=f"mun_{uf_m}")
+    lista = nomes[nomes["UF"].isin(UFS_R)].sort_values(["municipio", "UF"])
+    with caixa():
+        cod = st.selectbox("🏙️ Município", lista.index.tolist(), help="Digite o nome para buscar.",
+                           format_func=lambda c: f"{lista.loc[c, 'municipio']} ({lista.loc[c, 'UF']})",
+                           key=f"mun_{LOCAL_ID}")
+    uf_m = lista.loc[cod, "UF"]
     m = serie[serie["cod6"] == cod].sort_values("ano")
     g = grupos[grupos["cod6"] == cod]
     gnum = int(g["grupo"].iloc[0]) if len(g) else None
@@ -749,7 +839,7 @@ with abas[3]:
     st.markdown(f"### {lista.loc[cod, 'municipio']} ({uf_m}) "
                 f"<span style='font-size:.85rem;color:{cor_p};border:1px solid {cor_p};border-radius:999px;"
                 f"padding:2px 10px;margin-left:6px'>Perfil 2024: "
-                f"{NOME_GRUPO[gnum] if gnum else 'sem dados suficientes'}</span>", unsafe_allow_html=True)
+                f"{NOME_GRUPO[gnum] if gnum else 'Sem Dados Suficientes'}</span>", unsafe_allow_html=True)
 
     ano_ult = int(m["ano"].max()) if len(m) else 2024
     ult = m[m["ano"] == ano_ult]
@@ -763,7 +853,7 @@ with abas[3]:
         if IND[c]["meta"] and pd.notna(v):
             col.caption(f"Meta {IND[c]['meta']:.0f}% · distância {pp(v - IND[c]['meta'])}")
 
-    pergunta("Como o município se compara à UF e ao Brasil?")
+    pergunta(f"{IND[ind]['curto']}: como o município se compara à UF e ao Brasil?", muda=False)
     fig = go.Figure()
     fim = []
     med_br = painel.groupby("ano")[ind].median()
@@ -792,7 +882,7 @@ with abas[3]:
                f"({painel.loc[painel['ano'] == 2017, 'cod6'].nunique():,} no SNIS e "
                f"{painel.loc[painel['ano'] == 2024, 'cod6'].nunique():,} no SINISA)".replace(",", ".") +
                ". A mediana trata cada município como uma unidade; por isso é menor que o valor da UF, que pondera pela população.")
-    with st.expander(f"Todos os municípios de {uf_m} em 2024"):
+    with st.expander(f"Todos os Municípios de {uf_m} em 2024"):
         t = grupos[grupos["UF"] == uf_m][["municipio", "agua", "esgoto", "perdas", "tratamento", "grupo_nome"]]
         t = t.rename(columns={"municipio": "Município", "agua": "Água (%)", "esgoto": "Esgoto (%)", "perdas": "Perdas (%)",
                               "tratamento": "Tratamento (%)", "grupo_nome": "Perfil"}).sort_values("Município")
@@ -800,119 +890,13 @@ with abas[3]:
         baixar(t, f"municipios_{uf_m}.csv")
 
 # ==============================================================================================
-# Aba 5 · Perfis — que tipos de município existem?
+# Aba 4 · Resíduos e drenagem — e os outros componentes?
 # ==============================================================================================
-with abas[4]:
-    selo("K-Means sobre água, esgoto e perdas, 2024")
-    with filtros_locais():
-        c1, c2 = st.columns(2)
-        g_dest = c1.selectbox("🧩 Grupo em destaque", ["Todos", 1, 2, 3], key="g_dest",
-                              format_func=lambda k: "Todos" if k == "Todos" else NOME_GRUPO[k])
-        pares = {"Água × perdas": ("agua", "perdas"), "Água × esgoto": ("agua", "esgoto"), "Esgoto × perdas": ("esgoto", "perdas")}
-        par = c2.radio("Eixos do gráfico", list(pares), horizontal=True, key="eixo_km")
-    G = grupos[grupos["UF"].isin(UFS_R)]
-    descr = G.groupby("grupo").agg(n=("cod6", "size"), pop=("populacao", "sum"), agua=("agua", "median"),
-                                   esgoto=("esgoto", "median"), perdas=("perdas", "median"),
-                                   sem=("sem_rede_declarada", "mean")).reindex([1, 2, 3])
-    textos = {1: "Água e esgoto altos, perdas baixas.", 2: "Água intermediária, quase sempre sem rede de esgoto, perdas baixas.",
-              3: "Menor atendimento de água, sem rede de esgoto e perdas altas."}
-    for col, k in zip(st.columns(3), [1, 2, 3]):
-        r = descr.loc[k]
-        if pd.isna(r["n"]):
-            col.markdown(f"<div class='cartao' style='border-top:5px solid {COR_GRUPO[k]}'><b>{NOME_GRUPO[k]}</b><br>"
-                         f"<span class='sub'>Nenhum município deste grupo {LOCAL_PREP}.</span></div>", unsafe_allow_html=True)
-            continue
-        col.markdown(f"""<div class="cartao" style="border-top:5px solid {COR_GRUPO[k]}">
-<b>{NOME_GRUPO[k]}</b><br><span class="sub">{textos[k]}</span><br><br>
-<span class="num"><b>{fmt(r['n'], 0)}</b> municípios ({fmt(r['n'] / len(G) * 100, 0)}% {LOCAL_PREP}) · <b>{fmt(r['pop'] / 1e6)}</b> mi hab.<br>
-água {fmt(r['agua'])}% · esgoto {fmt(r['esgoto'])}% · perdas {fmt(r['perdas'])}% · {fmt(r['sem'] * 100, 0)}% sem rede de esgoto</span>
-</div>""", unsafe_allow_html=True)
-    with st.expander("ℹ️ Como ler os grupos e como o número de grupos foi escolhido"):
-        st.markdown("A silhueta de **K = 2** (0,358) e a de **K = 3** (0,357) praticamente empatam, e o índice de "
-                    "Davies-Bouldin é até um pouco pior em K = 3. Escolheu-se K = 3 pela interpretação: o terceiro grupo "
-                    "separa, entre os municípios sem rede de esgoto, os que **perdem muita água**. Os grupos são estáveis "
-                    "(ARI mínimo de 0,99 com 10 sementes). Silhueta em torno de 0,36 indica estrutura moderada: os "
-                    "municípios formam um contínuo. Sem rede pública declarada, o esgoto entra como zero; fossas sépticas "
-                    "não são medidas.")
-        fig = go.Figure(go.Scatter(x=km["K"], y=km["silhueta"], mode="lines+markers", line=dict(color=AZUL, width=3),
-                                   hovertemplate="K = %{x}: silhueta %{y:.3f}<extra></extra>"))
-        fig.add_vline(x=3, line_dash="dot", line_color=LARANJA, annotation_text="K escolhido")
-        fig.update_layout(height=280, xaxis_title="K (número de grupos)", yaxis_title="Silhueta média",
-                          title=titulo("Silhueta: K = 2 e K = 3 empatam", "maior é melhor"))
-        grafico(fig)
-
-    pergunta("Como os municípios se distribuem?")
-    ex, ey = pares[par]
-    cmap = {NOME_GRUPO[k]: (COR_GRUPO[k] if g_dest in ("Todos", k) else "#e3e6eb") for k in NOME_GRUPO}
-    fig = px.scatter(G.sort_values("grupo", key=lambda s: s == g_dest), x=ex, y=ey, color="grupo_nome",
-                     hover_name="municipio", hover_data={"UF": True, "agua": ":.1f", "esgoto": ":.1f", "perdas": ":.1f",
-                                                         "grupo_nome": False},
-                     color_discrete_map=cmap, opacity=.6, category_orders={"grupo_nome": list(NOME_GRUPO.values())},
-                     labels={"agua": "Água (%)", "esgoto": "Esgoto (%)", "perdas": "Perdas (%)", "UF": "UF"})
-    fig.update_traces(marker=dict(size=6))
-    n1 = descr.loc[1, "n"] if pd.notna(descr.loc[1, "n"]) else 0
-    p1 = descr.loc[1, "pop"] / descr["pop"].sum() * 100 if descr["pop"].sum() else np.nan
-    fig.update_layout(height=520, xaxis_title=f"{nome(ex)} (%)", yaxis_title=f"{nome(ey)} (%)", showlegend=True,
-                      xaxis_range=[-3, 103], yaxis_range=[-3, 103],
-                      title=titulo(f"{fmt(n1 / max(len(G), 1) * 100, 0)}% dos municípios {LOCAL_PREP} estão no grupo atendido, "
-                                   f"com {fmt(p1, 0)}% da população", f"{len(G):,} municípios em 2024".replace(",", ".")))
-    grafico(fig)
-    g3 = G[G["grupo"] == 3].groupby("UF" if REG_R else "regiao").size()
-    base3 = G.groupby("UF" if REG_R else "regiao").size()
-    sh3 = (g3 / base3 * 100).dropna()
-    itens = ["Os grupos 2 e 3 quase não têm rede de esgoto; o que os separa é a eficiência: no gráfico água × perdas, "
-             "a fronteira fica em torno de 40% de perdas."]
-    if len(sh3) and not UF_R:
-        itens.append(f"O grupo 3 (perdas altas) pesa mais {('em ' + sh3.idxmax()) if REG_R else PREP_REGIAO[sh3.idxmax()]}: "
-                     f"{fmt(sh3.max(), 0)}% dos municípios.")
-    itens.append(f"O grupo atendido reúne {fmt(p1, 0)}% da população {LOCAL_PREP} em "
-                 f"{fmt(n1 / max(len(G), 1) * 100, 0)}% dos municípios: atendimento concentrado nas cidades maiores.")
-    aprender(itens)
-
-    pergunta("Onde está cada perfil?")
-    dim = "UF" if REG_R else "regiao"
-    ordem_dim = UFS_R if REG_R else REGIOES
-    dist = (pd.crosstab(G[dim], G["grupo"], normalize="index") * 100).reindex(ordem_dim).dropna(how="all")
-    fig = go.Figure()
-    for k in [1, 2, 3]:
-        if k in dist.columns:
-            fig.add_trace(go.Bar(y=dist.index, x=dist[k], name=NOME_GRUPO[k], orientation="h",
-                                 marker_color=COR_GRUPO[k] if g_dest in ("Todos", k) else "#e3e6eb",
-                                 hovertemplate=f"%{{y}} · grupo {k}: %{{x:.0f}}% dos municípios<extra></extra>"))
-    fig.update_layout(barmode="stack", height=max(300, 34 * len(dist) + 120), xaxis_title="% dos municípios",
-                      showlegend=True, xaxis_range=[0, 100],
-                      title=titulo("Distribuição dos perfis " + ("por UF" if REG_R else "por região"), "% dos municípios"))
-    grafico(fig)
-    with st.expander("Como cada perfil evoluiu (medianas, 2017–2024)"):
-        ind_e = ind_sel if ind_sel in ("agua", "esgoto", "perdas") else "agua"
-        ev = serie[serie["cod6"].isin(G["cod6"])].dropna(subset=["grupo"]).groupby(["grupo", "ano"])[ind_e].median().reset_index()
-        fig = go.Figure()
-        fim = []
-        for k in [1, 2, 3]:
-            s = linha(fig, ev[ev["grupo"] == k].rename(columns={ind_e: "valor"}), f"Grupo {k}", COR_GRUPO[k], 3)
-            fim.append((f"Grupo {k}", s.get(2024), COR_GRUPO[k], True))
-        serie_temporal(fig, censo=False)
-        rotulos_fim(fig, fim)
-        fig.update_layout(height=380, title=titulo(f"{IND[ind_e]['curto']}: mediana por perfil", "% · indicador do recorte"))
-        grafico(fig)
-        st.caption("No esgoto, a mediana considera **só os municípios com rede declarada** em cada ano; por isso os grupos "
-                   "2 e 3 aparecem com valores acima de zero.")
-    with st.expander("Tabela dos municípios e download"):
-        tt = G[["municipio", "UF", "agua", "esgoto", "perdas", "grupo_nome"]].rename(columns={
-            "municipio": "Município", "agua": "Água (%)", "esgoto": "Esgoto (%)", "perdas": "Perdas (%)", "grupo_nome": "Perfil"})
-        tabela(tt.sort_values(["UF", "Município"]), hide_index=True)
-        baixar(tt, f"perfis_{LOCAL_ID}.csv")
-
-# ==============================================================================================
-# Aba 6 · Resíduos e drenagem — e os outros componentes?
-# ==============================================================================================
-with abas[5]:
-    rot_rd = {"coleta": "Coleta de resíduos", "mun_inadequada_100_pct": "Disposição 100% inadequada",
-              "rede_pluvial_mediana": "Vias com rede pluvial"}
-    with filtros_locais():
-        ind_rd = st.radio("♻️ Indicador do ranking (só nesta aba)", list(rot_rd), format_func=rot_rd.get,
-                          horizontal=True, key="ind_rd")
-    selo(f"Indicador do ranking: {rot_rd[ind_rd]}")
+with abas[3]:
+    rot_rd = {"coleta": "Coleta de Resíduos", "mun_inadequada_100_pct": "Disposição 100% Inadequada",
+              "rede_pluvial_mediana": "Vias com Rede Pluvial"}
+    barra_filtro("res", indicador=False, nota="resíduos e drenagem têm indicadores próprios")
+    pergunta("Como estão os outros componentes? (2024)")
     if LOCAL_ID == "BR":
         d = rd_uf[rd_uf["UF"] == "BR"]
     elif UF_R:
@@ -924,20 +908,20 @@ with abas[5]:
     def val(c, a):
         return d[c].get(a, np.nan)
     k1, k2, k3 = st.columns(3)
-    k1.metric(f"Coleta de resíduos, 2024", f"{fmt(val('coleta', 2024))}%",
+    k1.metric("Coleta de Resíduos, 2024", f"{fmt(val('coleta', 2024))}%",
               delta(val("coleta", 2024) - val("coleta", 2023), sufixo=" em 2023–2024"),
               help="% da população com coleta de resíduos domiciliares (ponderado pela população)")
-    k2.metric("Municípios com disposição 100% inadequada", f"{fmt(val('mun_inadequada_100_pct', 2024))}%",
+    k2.metric("Municípios com Disposição 100% Inadequada", f"{fmt(val('mun_inadequada_100_pct', 2024))}%",
               delta(val("mun_inadequada_100_pct", 2024) - val("mun_inadequada_100_pct", 2023), sufixo=" em 2023–2024"),
               delta_color="inverse", help="Só medido no SINISA (2023–2024)")
-    k3.metric("Vias com rede pluvial (mediana), 2024", f"{fmt(val('rede_pluvial_mediana', 2024))}%",
+    k3.metric("Vias com Rede Pluvial (Mediana), 2024", f"{fmt(val('rede_pluvial_mediana', 2024))}%",
               delta(val("rede_pluvial_mediana", 2024) - val("rede_pluvial_mediana", 2023), sufixo=" em 2023–2024"))
 
     pergunta("Está melhorando?")
     fig = go.Figure()
     fim = []
-    for c, rot, cor, larg in [("coleta", "Coleta de resíduos", AZUL, 4), ("pavimentacao_mediana", "Vias pavimentadas", CINZA_ESC, 2.5),
-                              ("rede_pluvial_mediana", "Rede pluvial", LARANJA, 4)]:
+    for c, rot, cor, larg in [("coleta", "Coleta de Resíduos", AZUL, 4), ("pavimentacao_mediana", "Vias Pavimentadas", CINZA_ESC, 2.5),
+                              ("rede_pluvial_mediana", "Rede Pluvial", LARANJA, 4)]:
         s = linha(fig, d.reset_index().rename(columns={c: "valor"}), rot, cor, larg)
         fim.append((rot, s.get(2024), cor, larg > 3))
     serie_temporal(fig, censo=False)
@@ -957,51 +941,52 @@ with abas[5]:
 
     pergunta("Quem precisa de atenção?")
     r24 = rd_uf[(rd_uf["ano"] == 2024) & rd_uf["UF"].isin([u for u in UFS if (REG_R is None or REGIAO_DA_UF[u] == REG_R)])].copy()
-    r24 = r24.sort_values(ind_rd, ascending=ind_rd != "mun_inadequada_100_pct")
-    fig = go.Figure(go.Bar(x=r24[ind_rd], y=r24["UF"], orientation="h",
-                           marker_color=[LARANJA if u == UF_R else AZUL_MEDIO for u in r24["UF"]],
-                           text=r24[ind_rd].map(fmt), textposition="outside", cliponaxis=False,
-                           hovertemplate="<b>%{y}</b>: %{x:.1f}%<extra></extra>"))
-    fig.update_layout(height=max(360, 28 * len(r24) + 130), xaxis_title="%", yaxis_title="", xaxis_range=[0, 115],
-                      title=titulo(f"{rot_rd[ind_rd]} por UF, 2024", "melhor no topo" + (" · laranja = UF do recorte" if UF_R else "")),
-                      margin=dict(l=10, r=30, t=70, b=10))
-    grafico(fig)
-    baixar(r24[["UF", ind_rd]], f"residuos_{ind_rd}_{LOCAL_ID}.csv")
+    for col, ind_rd in zip(st.columns(2), ["coleta", "rede_pluvial_mediana"]):
+        rr = r24.dropna(subset=[ind_rd]).sort_values(ind_rd)
+        fig = go.Figure(go.Bar(x=rr[ind_rd], y=rr["UF"], orientation="h",
+                               marker_color=[LARANJA if u == UF_R else AZUL_MEDIO for u in rr["UF"]],
+                               text=rr[ind_rd].map(fmt), textposition="outside", cliponaxis=False,
+                               hovertemplate="<b>%{y}</b>: %{x:.1f}%<extra></extra>"))
+        fig.update_layout(height=max(360, 26 * len(rr) + 130), xaxis_title="%", yaxis_title="", xaxis_range=[0, 118],
+                          showlegend=False,
+                          title=titulo(f"{rot_rd[ind_rd]} por UF, 2024",
+                                       "melhor no topo" + (" · laranja = UF do filtro" if UF_R else "")),
+                          margin=dict(l=10, r=30, t=70, b=10))
+        with col:
+            grafico(fig)
+    baixar(r24[["UF", "coleta", "mun_inadequada_100_pct", "rede_pluvial_mediana"]], f"residuos_{LOCAL_ID}.csv")
 
 # ==============================================================================================
-# Aba 7 · Metas 2033 — vamos chegar lá?
+# Aba 5 · Metas 2033 — vamos chegar lá?
 # ==============================================================================================
-with abas[6]:
+with abas[4]:
+    barra_filtro("met", opcoes_ind=["agua", "esgoto"], nota="metas de 2033 só existem para água e esgoto")
     ind_s = ind_sel if ind_sel in ("agua", "esgoto") else "esgoto"
-    selo(f"Indicador: {IND[ind_s]['curto']} (meta {IND[ind_s]['meta']:.0f}%)")
-    if ind_sel not in ("agua", "esgoto"):
-        st.caption(f"As metas de 2033 existem só para água e esgoto; com o indicador '{IND[ind_sel]['curto']}', "
-                   "esta aba mostra o esgoto.")
     st.info("📌 **Cenário, não previsão.** Aplica ao valor de 2024 o ritmo de 2017–2021 (reta de mínimos quadrados). "
             "Na validação, a reta errou mais do que repetir o último valor: ela mostra o que acontece *se o ritmo continuar igual*.")
     t = proj[(proj["indicador"] == ind_s) & proj["UF"].isin([u for u in UFS if REG_R is None or REGIAO_DA_UF[u] == REG_R])].copy()
     t["status"] = np.select([t["ano_projetado"] <= 2033, t["ano_projetado"] <= 2040], [3, 2], 1)
-    t["Situação"] = t["status"].map({3: "🟢 Até 2033", 2: "🟡 Entre 2034 e 2040", 1: "🔴 Depois de 2040 ou sem avanço"})
+    t["Situação"] = t["status"].map({3: "🟢 Até 2033", 2: "🟡 Entre 2034 e 2040", 1: "🔴 Depois de 2040 ou sem Avanço"})
     cont = t["status"].value_counts()
 
     pergunta(f"Vamos chegar lá? ({len(t)} UFs{' do ' + REG_R if REG_R else ''})")
     k1, k2, k3 = st.columns(3)
     k1.metric("🟢 Atingem até 2033", plural(int(cont.get(3, 0)), "UF", "UFs"))
     k2.metric("🟡 Entre 2034 e 2040", plural(int(cont.get(2, 0)), "UF", "UFs"))
-    k3.metric("🔴 Depois de 2040 ou sem avanço", plural(int(cont.get(1, 0)), "UF", "UFs"))
+    k3.metric("🔴 Depois de 2040 ou sem Avanço", plural(int(cont.get(1, 0)), "UF", "UFs"))
     if ind_s == "agua" and "PI" in t["UF"].tolist():
         st.warning("⚠️ O **Piauí** aparece na meta de água por causa da baixa cobertura da pesquisa em 2024 (só 16% dos "
                    "municípios informaram). Na prática, nenhuma UF está no ritmo da meta de água.")
 
     tt = t.sort_values("ritmo_necessario")
     fig = go.Figure()
-    fig.add_trace(go.Bar(y=tt["UF"], x=tt["ritmo_necessario"], name="Ritmo necessário até 2033", orientation="h",
+    fig.add_trace(go.Bar(y=tt["UF"], x=tt["ritmo_necessario"], name="Ritmo Necessário até 2033", orientation="h",
                          marker_color=AZUL_CLARO, hovertemplate="<b>%{y}</b> · necessário: %{x:.2f} p.p./ano<extra></extra>"))
-    fig.add_trace(go.Bar(y=tt["UF"], x=tt["ritmo_observado"].clip(lower=0), name="Ritmo observado 2017–2021",
+    fig.add_trace(go.Bar(y=tt["UF"], x=tt["ritmo_observado"].clip(lower=0), name="Ritmo Observado 2017–2021",
                          orientation="h", width=.45, marker_color=[LARANJA if u == UF_R else AZUL for u in tt["UF"]],
                          hovertemplate="<b>%{y}</b> · observado: %{x:.2f} p.p./ano<extra></extra>"))
     limite = tt[(tt["status"] == 3) & ((tt["ritmo_observado"] - tt["ritmo_necessario"]).abs() < 0.3) & (tt["ritmo_necessario"] > 0)]
-    fig.update_layout(barmode="overlay", height=max(320, 26 * len(tt) + 140), xaxis_title="pontos percentuais por ano",
+    fig.update_layout(barmode="overlay", height=max(320, 26 * len(tt) + 140), xaxis_title="Pontos Percentuais por Ano",
                       yaxis_title="", showlegend=True,
                       title=titulo(f"Na maioria das UFs, o ritmo necessário é várias vezes o observado",
                                    "barra escura alcança a clara = UF no ritmo da meta"))
@@ -1015,19 +1000,19 @@ with abas[6]:
     aprender(itens)
 
     pergunta("Simulador: e se o ritmo mudar?")
-    with filtros_locais():
+    with caixa():
         c1, c2 = st.columns([1, 2])
         if UF_R:
             uf_s = UF_R
-            c1.markdown(f"<div style='padding-top:.5rem'>UF do recorte:<br><b>{UF_R} · {UF_NOME[UF_R][0]}</b></div>",
+            c1.markdown(f"<div style='padding-top:.5rem'>UF do filtro:<br><b>{UF_R} · {UF_NOME[UF_R][0]}</b></div>",
                         unsafe_allow_html=True)
         else:
             uf_s = c1.selectbox("UF", t["UF"].tolist(), key=f"sim_uf_{REG_R}", format_func=lambda u: f"{u} · {UF_NOME[u][0]}")
         p = t[t["UF"] == uf_s].iloc[0]
-        opcoes = {"Observado 2017–2021": max(p["ritmo_observado"], 0.0), "Necessário para a meta": p["ritmo_necessario"],
+        opcoes = {"Observado 2017–2021": max(p["ritmo_observado"], 0.0), "Necessário para a Meta": p["ritmo_necessario"],
                   "Personalizado": None}
-        escolha = c2.radio("🎯 Ritmo da simulação", list(opcoes), horizontal=True, key="ritmo_sim")
-        ritmo = (st.slider("Ritmo anual (p.p. por ano)", 0.0, 10.0, float(round(max(p["ritmo_observado"], 0.0), 1)), 0.1,
+        escolha = c2.radio("🎯 Ritmo da Simulação", list(opcoes), horizontal=True, key="ritmo_sim")
+        ritmo = (st.slider("Ritmo Anual (p.p. por Ano)", 0.0, 10.0, float(round(max(p["ritmo_observado"], 0.0), 1)), 0.1,
                            key=f"ritmo_custom_{uf_s}") if escolha == "Personalizado" else float(opcoes[escolha]))
     meta, y24 = p["meta"], p["valor_2024"]
     anos_p = np.arange(2024, 2034)
@@ -1040,8 +1025,8 @@ with abas[6]:
     else:
         ano_meta = "não atinge a meta (ritmo zero)"
     k1, k2 = st.columns(2)
-    k1.metric("Ritmo simulado", f"{fmt(ritmo, 2)} p.p./ano")
-    k2.metric("Ritmo necessário até 2033", f"{fmt(p['ritmo_necessario'], 2)} p.p./ano")
+    k1.metric("Ritmo Simulado", f"{fmt(ritmo, 2)} p.p./ano")
+    k2.metric("Ritmo Necessário até 2033", f"{fmt(p['ritmo_necessario'], 2)} p.p./ano")
     fig = go.Figure()
     linha(fig, uf[uf["UF"] == uf_s].rename(columns={ind_s: "valor"}), f"{uf_s} observado", AZUL, 4)
     fig.add_trace(go.Scatter(x=anos_p, y=proj_v, mode="lines+markers", line=dict(color=LARANJA, dash="dash", width=3),
@@ -1053,15 +1038,38 @@ with abas[6]:
     fig.add_vline(x=QUEBRA, line_dash="dot", line_color="#9ca3af")
     rotulos_fim(fig, [("Simulação", proj_v[-1], LARANJA, True), ("Necessária", max(meta, y24), CINZA_ESC, False)], x=2033)
     fig.update_layout(height=440, yaxis_range=[0, 105], xaxis=dict(tickmode="linear", dtick=1, range=[2016.6, 2035.5]),
-                      showlegend=False, yaxis_title="% da população",
+                      showlegend=False, yaxis_title="% da População",
                       title=titulo(f"{UF_NOME[uf_s][0]}: {fmt(proj_v[-1])}% em 2033 no ritmo escolhido — {ano_meta}",
                                    f"{IND[ind_s]['nome']} · azul = observado, laranja = simulação, pontilhado = trajetória necessária"))
     grafico(fig)
     with st.expander("Tabela das UFs"):
         tab = t.sort_values(["status", "valor_2024"], ascending=[False, False])[
             ["UF", "Situação", "valor_2024", "ritmo_observado", "ritmo_necessario", "ritmo_2023_2024", "ano_rotulo"]].rename(columns={
-            "valor_2024": "Valor 2024 (%)", "ritmo_observado": "Ritmo 2017–2021", "ritmo_necessario": "Ritmo necessário",
-            "ritmo_2023_2024": "Variação 2023–2024", "ano_rotulo": "Ano projetado da meta"})
-        tabela(tab.style.format({"Valor 2024 (%)": "{:.1f}", "Ritmo 2017–2021": "{:+.2f}", "Ritmo necessário": "{:.2f}",
+            "valor_2024": "Valor 2024 (%)", "ritmo_observado": "Ritmo 2017–2021", "ritmo_necessario": "Ritmo Necessário",
+            "ritmo_2023_2024": "Variação 2023–2024", "ano_rotulo": "Ano Projetado da Meta"})
+        tabela(tab.style.format({"Valor 2024 (%)": "{:.1f}", "Ritmo 2017–2021": "{:+.2f}", "Ritmo Necessário": "{:.2f}",
                                  "Variação 2023–2024": "{:+.1f}"}), hide_index=True)
         baixar(tab, f"metas_2033_{ind_s}_{LOCAL_ID}.csv")
+
+# ==============================================================================================
+# Rodapé · sobre os dados e limitações (antes ficavam na barra lateral)
+# ==============================================================================================
+st.markdown("<br>", unsafe_allow_html=True)
+r1, r2 = st.columns(2)
+with r1.expander("ⓘ Sobre os Dados"):
+    st.markdown(f"""
+<div class="numero-base">8 anos</div><div class="rotulo-base">2017–2024 · SNIS (2017–2022) e SINISA (2023–2024), Ministério das Cidades</div>
+<div class="numero-base">27 UFs</div><div class="rotulo-base">26 Estados e o Distrito Federal</div>
+<div class="numero-base">{len(universo):,}</div><div class="rotulo-base">Municípios na Base</div>
+<div class="numero-base">{len(serie):,}</div><div class="rotulo-base">Registros Anuais de Água e Esgoto</div>
+<div class="numero-base">647</div><div class="rotulo-base">Planilhas Originais Integradas</div>
+""".replace(",", "."), unsafe_allow_html=True)
+    st.markdown("**Metas de 2033** (Lei 14.026/2020): 99% da população com água e 90% com coleta e tratamento de esgoto.")
+with r2.expander("⚠ Limitações"):
+    st.markdown("- Dados autodeclarados pelos prestadores, sem auditoria.\n"
+                "- Quebras de série em 2022 (Censo) e 2023 (SINISA).\n"
+                "- Esgoto medido só como rede pública: fossas sépticas não entram.\n"
+                "- Grupos do K-Means com estrutura moderada (silhueta 0,36).\n"
+                "- Projeção é cenário, não previsão.\n"
+                "- Investimento em valores correntes.")
+st.caption("Projeto Integrador IV — IESB, 2026 · Eduardo Alves de Araújo · dados: SNIS e SINISA (Ministério das Cidades)")
