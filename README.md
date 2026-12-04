@@ -34,13 +34,13 @@ O dashboard está publicado no **Streamlit Cloud**: [saneamento-brasil.streamlit
 
 | Aba | O que mostra |
 | --- | --- |
-| **Visão Geral** | Mensagem principal, indicadores do ano com a distância até a meta, evolução nacional, principais achados e detalhes da qualidade dos dados |
-| **Estados e Regiões** | Tabela por região, mapa dos municípios (cinza = não informou), ranking das UFs, agregado oficial × município típico, evolução e comparação de até 5 itens |
-| **Municípios** | Consulta de municípios (ficha com perfil, porte e alertas), perfis do K-Means e porte pelas classes de tamanho do IBGE |
-| **Resíduos e Drenagem** | Coleta de resíduos, disposição inadequada e rede pluvial |
-| **Metas 2033** | Ritmo observado × necessário por UF, janela da tendência (sensibilidade), caso de Roraima e simulador |
+| **Visão Geral** | Mensagem principal, situação do ano com a distância até a meta, evolução nacional, conclusões do estudo, tipos de município (K-Means), consulta de um município e detalhes da qualidade dos dados |
+| **Água** | Atendimento de água ou perdas de água: regiões, mapa dos municípios (cinza = não informou), ranking dos estados, distribuição dos municípios, evolução e comparação |
+| **Esgoto** | Atendimento de esgoto ou esgoto tratado: a mesma estrutura, mais pessoas × municípios com rede e tamanho do município (faixas do IBGE) |
+| **Resíduos e Drenagem** | Coleta de lixo, municípios que mandam todo o lixo para lixão e ruas com rede para a água da chuva |
+| **Metas** | Ritmo de avanço × ritmo necessário por estado, período usado para medir o ritmo, caso de Roraima e simulador |
 
-**Como usar os filtros:** cada aba tem uma barra de filtro (Região, UF, Indicador e botões de Ano) logo acima dos gráficos, sincronizada entre as abas. O botão **Todos** é a configuração inicial: os gráficos de série mostram 2017–2024 e os de um ano só usam 2024. As seções que mudam com o filtro levam uma pílula laranja; as fixas, uma pílula cinza. Os **cartões de cobertura** mostram, para o recorte e o ano, quantos municípios existem, quantos informaram e quanto da população representam; os alertas aparecem só quando há gargalo na informação.
+**Como usar os filtros:** cada aba tem uma barra de filtro (Região, Estado e botões de Ano) logo acima dos gráficos, sincronizada entre as abas. O botão **Todos** é a configuração inicial: os gráficos de série mostram 2017–2024 e os de um ano só usam 2024. As partes que mudam com o filtro levam uma pílula laranja; as fixas, uma pílula cinza. Os textos foram escritos para quem não conhece o assunto, e o item "Como ler este painel" explica os termos usados. Os **cartões de cobertura** mostram, para o recorte e o ano, quantos municípios existem, quantos informaram e quanto da população representam; os alertas aparecem só quando há gargalo na informação.
 
 ## Conteúdo do Repositório
 
