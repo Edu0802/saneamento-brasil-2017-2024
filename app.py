@@ -353,10 +353,57 @@ def pct(v, casas=1):
     return "Sem dado" if v is None or pd.isna(v) else f"{fmt(v, casas)}%"
 
 
-def aprender(itens):
-    lis = "".join(f"<li>{i}</li>" for i in itens[:3])
-    st.markdown(f"<div class='aprender'><b>O que este resultado mostra</b><ul>{lis}</ul></div>",
+def aprender(itens, titulo_caixa="Em resumo"):
+    lis = "".join(f"<li>{i}</li>" for i in itens)
+    st.markdown(f"<div class='aprender'><b>{titulo_caixa}</b><ul>{lis}</ul></div>", unsafe_allow_html=True)
+
+
+def explica(mostra=None, ler=None, conclui=None, cuidado=None, titulo_caixa="Como entender este resultado"):
+    """Explicação padrão de toda saída (gráfico, tabela ou cartões), escrita para quem não conhece o assunto:
+    o que mostra · como ler · o que se vê (frases que mudam com o filtro) · atenção."""
+    itens = []
+    if mostra:
+        itens.append(f"<b>O que mostra:</b> {mostra}")
+    if ler:
+        itens.append(f"<b>Como ler:</b> {ler}")
+    for i, t in enumerate([conclui] if isinstance(conclui, str) else [x for x in (conclui or []) if x]):
+        itens.append(("<b>O que se vê:</b> " if i == 0 else "") + t)
+    for t in ([cuidado] if isinstance(cuidado, (str, tuple)) else [x for x in (cuidado or []) if x]):
+        rot, txt = t if isinstance(t, tuple) else ("Atenção", t)
+        itens.append(f"<b>{rot}:</b> {txt}")
+    st.markdown(f"<div class='aprender'><b>{titulo_caixa}</b><ul>{''.join(f'<li>{i}</li>' for i in itens)}</ul></div>",
                 unsafe_allow_html=True)
+
+
+def em_lugar(g, maiuscula=False):
+    """'no Norte', 'no Brasil', 'em Goiás', 'na Bahia'."""
+    if g in UF_NOME:
+        txt = f"{UF_NOME[g][1]} {UF_NOME[g][0]}"
+    else:
+        txt = f"no {g}"
+    return txt[0].upper() + txt[1:] if maiuscula else txt
+
+
+def nome_lugar(g):
+    return UF_NOME[g][0] if g in UF_NOME else g
+
+
+def sujeito(g, maiuscula=False):
+    """'o Brasil', 'o Norte', 'a Bahia', 'Goiás' (para começar ou compor frases)."""
+    if g in UF_NOME:
+        return uf_artigo(g, maiuscula)
+    txt = "o " + ("Brasil" if g in ("BR", "Brasil") else g)
+    return txt[0].upper() + txt[1:] if maiuscula else txt
+
+
+def qtd(n, sing, plur):
+    """'nenhum estado chega', '1 estado chega', '6 estados chegam'."""
+    return f"nenhum {sing}" if n == 0 else plural(n, sing, plur)
+
+
+def lista_e(itens):
+    itens = list(itens)
+    return itens[0] if len(itens) == 1 else ", ".join(itens[:-1]) + " e " + itens[-1]
 
 
 def caixa():
@@ -381,6 +428,12 @@ SERIE_ITENS = [
     "<b>O que muda em 2022?</b> Os percentuais passam a usar a população do Censo 2022. Isso altera os valores de "
     "água e esgoto sem que nenhuma obra tenha sido feita.",
     "<b>Para medir a evolução,</b> compare só anos do mesmo sistema: 2017 a 2021 (SNIS) ou 2023 a 2024 (SINISA).",
+]
+SERIE_CUIDADO = [
+    ("Por que a linha é interrompida entre 2022 e 2023", "em 2023 o SINISA substituiu o SNIS e mudou a forma de "
+     "calcular. A diferença entre esses dois anos é mudança de método, não melhora ou piora do serviço."),
+    ("O que muda em 2022", "os percentuais passam a usar a população do Censo 2022, o que altera os valores sem que "
+     "nenhuma obra tenha sido feita. Para medir a evolução, compare 2017 a 2021 (SNIS) ou 2023 a 2024 (SINISA)."),
 ]
 
 # ==============================================================================================
@@ -588,8 +641,9 @@ def cartoes_cobertura(inds, ano):
         col.markdown(f"<div class='cob {classe}'><div class='rot'>Informaram {rot}</div>"
                      f"<div class='val'>{fmt(n, 0)} <span style='font-size:.85rem;font-weight:600'>({fmt(comp, 0)}%)</span></div>"
                      f"<div class='det'>onde moram {fmt(rep)}% da população</div></div>", unsafe_allow_html=True)
-    st.caption("Verde: mais da metade dos municípios informou · amarelo: entre um quarto e a metade · vermelho: menos "
-               "de um quarto. Quando poucos informam, o valor mostrado vale só para esses municípios.")
+    st.caption("Por que isso importa: nem todo município envia os dados ao sistema, e os números desta aba valem só "
+               "para os que enviaram. Cor da borda: verde = mais da metade dos municípios informou; amarelo = entre um "
+               "quarto e a metade; vermelho = menos de um quarto (aí o número pode não representar bem o lugar).")
 
 
 def alertas(inds, ano, com_saltos=True):
@@ -752,14 +806,27 @@ with abas[0]:
         if meta:
             partes = [f"Meta: {meta:.0f}% · " + ("meta atingida" if v >= meta else f"faltam {fmt(meta - v)} p.p.")]
         elif c == "perdas":
-            partes = [f"Referência: até 25% · {fmt(v - 25)} p.p. acima" if v > 25 else "Dentro da referência de 25%"]
+            partes = [f"Aceitável: até 25% · está {fmt(v - 25)} p.p. acima" if v > 25 else "Dentro do aceitável (até 25%)"]
         else:
             partes = ["% do esgoto produzido que é tratado"]
         if LOCAL_ID != "BR":
             partes.append(f"Brasil: {fmt(BR.loc[ANO, c])}%")
-        if ANO == 2023:
-            partes.append("sem comparação com 2022 (troca de sistema)")
         col.caption(" · ".join(partes))
+    v_a, v_e, v_t, v_p = (LOC.loc[ANO, c] for c in IND)
+    explica(
+        mostra=f"A situação {LOCAL_PREP} em {ANO} nos quatro indicadores de água e esgoto.",
+        ler="O número grande é o valor do ano. A seta embaixo mostra quanto ele mudou desde o ano anterior: verde é "
+            "melhora e vermelho é piora (na água perdida, cair é bom, por isso as cores se invertem). A linha cinza "
+            "mostra a distância até a meta da lei para 2033 ou, nas perdas, até o limite aceitável.",
+        conclui=[f"{fmt(v_a)}% da população tem água pela rede e {fmt(v_e)}% tem rede de esgoto. Para a meta de 2033 "
+                 f"faltam {fmt(max(99 - v_a, 0))} pontos na água e {fmt(max(90 - v_e, 0))} no esgoto.",
+                 f"De cada 100 litros de água tratada, cerca de {fmt(v_p, 0)} se perdem antes de chegar às casas."
+                 if pd.notna(v_p) else None],
+        cuidado=[("Esgoto tratado e água perdida", "são calculados com volumes de água, não com número de pessoas; por "
+                  "isso não se comparam diretamente com os outros dois cartões."),
+                 ("Por que não há seta", "2017 é o primeiro ano da série." if ANO == 2017 else
+                  "2023 é o primeiro ano do SINISA, que mudou o cálculo; comparar com 2022 seria misturar métodos.")
+                 if ANO in (2017, 2023) else None])
 
     pergunta("Está melhorando?")
     fig = go.Figure()
@@ -778,9 +845,21 @@ with abas[0]:
             f"{'aumentaram' if LOC.loc[2021, 'perdas'] > LOC.loc[2017, 'perdas'] else 'diminuíram'}")
     fig.update_layout(title=titulo(acao, "% da população (perdas e tratamento: % da água e do esgoto)"), height=470)
     grafico(fig, "SNIS 2017–2022 e SINISA 2023–2024 · Figura 5 do artigo (Brasil)")
-    nota("Como ler este gráfico", SERIE_ITENS)
+    explica(
+        mostra=f"Como os quatro indicadores mudaram {LOCAL_PREP}, ano a ano, de 2017 a 2024.",
+        ler="Cada linha é um indicador, com o nome escrito na ponta direita. Em água, esgoto e esgoto tratado, linha "
+            "subindo é melhora; na água perdida (linha vermelha pontilhada), bom é descer. A linha laranja tracejada "
+            "é a meta de 90% de esgoto. Passe o mouse sobre um ponto para ver o valor exato."
+            + (" A faixa laranja clara marca o ano escolhido no filtro." if DESTAQUE else ""),
+        conclui=[f"De 2017 a 2021, o esgoto avançou cerca de {fmt(ritmo_e, 1)} ponto por ano. Nesse passo, levaria "
+                 + (f"cerca de {fmt((90 - e24) / ritmo_e, 0)} anos para ir dos {fmt(e24)}% de 2024 até a meta de 90%."
+                    if ritmo_e > 0.05 and e24 < 90 else "muito tempo para chegar à meta de 90%." if e24 < 90
+                    else "pouco tempo: a meta de 90% já foi atingida.")],
+        cuidado=SERIE_CUIDADO)
 
     pergunta("O que o estudo concluiu", fixo="Brasil · não muda com o filtro")
+    st.caption("Estes quatro cartões resumem as principais conclusões do artigo para o país inteiro; por isso não mudam "
+               "com o filtro.")
     reg24 = uf[(uf["nivel"] == "Região") & (uf["ano"] == 2024)].set_index("UF")["esgoto"]
     inv17, inv21 = BR.loc[2017, "investimento_hab"], BR.loc[2021, "investimento_hab"]
     ritmo_br = np.polyfit(range(2017, 2022), BR.loc[2017:2021, "esgoto"].values, 1)[0]
@@ -836,12 +915,22 @@ with abas[0]:
                       title=titulo("Cada ponto é um município: o que separa os grupos 2 e 3 é a água perdida",
                                    f"{fmt(len(G), 0)} municípios {LOCAL_DE} em 2024"))
     grafico(fig, "SINISA 2024 · Figura 10 e Tabela 5 do artigo (Brasil)")
-    aprender([f"O grupo 1 reúne {fmt(p1, 0)}% da população {LOCAL_PREP}, mas só {fmt(n1 / max(len(G), 1) * 100, 0)}% "
-              "dos municípios: quem tem rede de esgoto são, sobretudo, as cidades grandes.",
-              "Os grupos 2 e 3 ficam encostados no zero do eixo de baixo: são municípios sem rede de esgoto. O que os "
-              "separa é a água perdida, com a divisa perto de 40%.",
-              "Ter rede não quer dizer ser eficiente: 89 municípios do grupo 1 perdem mais da metade da água, como "
-              "Boa Vista e Belo Horizonte."])
+    g1_ruim = G[(G["grupo"] == 1) & (G["perdas"] > 50)]
+    ex_ruim = g1_ruim.nlargest(2, "populacao")["municipio"].tolist()
+    explica(
+        mostra="Cada ponto é um município, colocado de acordo com dois números de 2024: quanto da população tem rede "
+               "de esgoto (eixo de baixo) e quanta água se perde na rede (eixo da esquerda). A cor diz em que grupo "
+               "ele ficou.",
+        ler="Quanto mais à direita, mais gente com rede de esgoto. Quanto mais alto, mais água perdida. O canto de "
+            "baixo à direita é o melhor (muita rede, pouca perda). Passe o mouse sobre um ponto para ver o nome do "
+            "município. A legenda embaixo diz a cor de cada grupo.",
+        conclui=[f"O grupo 1 reúne {fmt(p1, 0)}% da população {LOCAL_PREP}, mas só {fmt(n1 / max(len(G), 1) * 100, 0)}% "
+                 "dos municípios: quem tem rede de esgoto são, sobretudo, as cidades grandes.",
+                 "Os grupos 2 e 3 ficam encostados na esquerda (perto de zero de esgoto): são municípios sem rede. O "
+                 "que separa um do outro é a água perdida, com a divisa perto de 40%.",
+                 (f"Ter rede não quer dizer ser eficiente: {plural(len(g1_ruim), 'município', 'municípios')} do grupo 1 "
+                  f"{'perde' if len(g1_ruim) == 1 else 'perdem'} mais da metade da água"
+                  + (f", como {' e '.join(ex_ruim)}." if ex_ruim else ".")) if len(g1_ruim) else None])
     dim = "UF" if REG_R else "regiao"
     dist_p = (pd.crosstab(G[dim], G["grupo"], normalize="index") * 100).reindex(UFS_R if REG_R else REGIOES).dropna(how="all")
     fig = go.Figure()
@@ -856,6 +945,23 @@ with abas[0]:
                       title=titulo("Em que regiões estão os três tipos de município" if not REG_R else
                                    f"Em que estados {LOCAL_DE} estão os três tipos de município", "% dos municípios de cada lugar"))
     grafico(fig, "SINISA 2024")
+    conc_g = []
+    dp = dist_p.reindex(columns=[1, 2, 3]).fillna(0)
+    if len(dp) == 1:
+        g_ = dp.index[0]
+        conc_g.append(f"{em_lugar(g_, True)}, {fmt(dp.loc[g_, 1], 0)}% dos municípios estão no grupo 1, "
+                      f"{fmt(dp.loc[g_, 2], 0)}% no grupo 2 e {fmt(dp.loc[g_, 3], 0)}% no grupo 3.")
+    elif len(dp):
+        conc_g.append(f"A maior proporção de municípios no grupo 1 (com rede de esgoto) está {em_lugar(dp[1].idxmax())}: "
+                      f"{fmt(dp[1].max(), 0)}%.")
+        conc_g.append(f"A maior proporção no grupo 3 (sem rede e com muita perda de água) está {em_lugar(dp[3].idxmax())}: "
+                      f"{fmt(dp[3].max(), 0)}%.")
+    explica(
+        mostra=f"Como os municípios de cada {'estado' if REG_R else 'região'} se dividem entre os três grupos, em 2024.",
+        ler="Cada barra soma 100% dos municípios do lugar e é dividida pelas cores dos grupos: azul = grupo 1 (tem "
+            "rede de esgoto); cinza = grupo 2 (sem rede, perde pouca água); vermelho = grupo 3 (sem rede, perde muita "
+            "água). Quanto maior o pedaço de uma cor, mais municípios daquele grupo.",
+        conclui=conc_g)
     with st.expander("ⓘ Como os grupos foram formados"):
         st.markdown("Foram usados os 5.054 municípios que informaram água e perdas em 2024; quem não informou rede de "
                     "esgoto entrou com esgoto igual a zero. Os três números foram colocados na mesma escala e o método "
@@ -865,6 +971,8 @@ with abas[0]:
                     "grupos saem quase idênticos (índice ARI ≥ 0,99). Os grupos são um resumo útil, não categorias exatas.")
         tt = G[["municipio", "UF", "agua", "esgoto", "perdas", "grupo_nome"]].rename(columns={
             "municipio": "Município", "agua": "Água (%)", "esgoto": "Esgoto (%)", "perdas": "Perdas (%)", "grupo_nome": "Grupo"})
+        st.caption("Tabela: cada linha é um município, com os três números usados para formar os grupos (em % de 2024) "
+                   "e o grupo em que ficou. Clique no nome de uma coluna para ordenar.")
         tabela_br(tt.sort_values(["UF", "Município"]), hide_index=True)
         baixar(tt, f"grupos_{LOCAL_ID}.csv")
 
@@ -896,14 +1004,22 @@ with abas[0]:
         rot_m = {"agua": "Água pela rede", "esgoto": "Rede de esgoto", "tratamento": "Esgoto tratado", "perdas": "Água perdida"}
         for col, c in zip(st.columns(4), IND):
             v = m0.loc[2024, c] if 2024 in m0.index else np.nan
+            dif = v - med_cl[c] if pd.notna(v) and porte0 and pd.notna(med_cl[c]) else None
             col.metric(f"{rot_m[c]}, 2024", pct(v),
-                       delta(v - med_cl[c], sufixo=" em relação a municípios do mesmo tamanho") if pd.notna(v) and porte0 else None,
+                       None if dif is None else delta(dif, sufixo=" abaixo do típico" if dif < 0 else
+                                                      (" acima do típico" if dif > 0 else " igual ao típico")),
                        delta_color="inverse" if IND[c]["melhor"] == "menor" else "normal",
                        help="A comparação é com o município típico (mediana) da mesma faixa de tamanho do IBGE.")
+            partes_m = []
             if pd.isna(v):
-                col.caption("não informado em 2024")
-            elif IND[c]["meta"]:
-                col.caption(f"Meta: {IND[c]['meta']:.0f}% · " + ("atingida" if v >= IND[c]["meta"] else f"faltam {fmt(IND[c]['meta'] - v)} p.p."))
+                partes_m.append("não informado em 2024")
+            if porte0 and pd.notna(med_cl[c]):
+                partes_m.append(f"Típico do mesmo tamanho: {fmt(med_cl[c])}%")
+            if pd.notna(v) and IND[c]["meta"]:
+                partes_m.append(f"meta: {IND[c]['meta']:.0f}%" + (" (atingida)" if v >= IND[c]["meta"] else ""))
+            elif pd.notna(v) and c == "perdas":
+                partes_m.append("aceitável: até 25%")
+            col.caption(" · ".join(partes_m))
         avisos_m = []
         for c in IND:
             if all(a in m0.index for a in (2022, 2024)) and pd.notna(m0.loc[2022, c]) and pd.notna(m0.loc[2024, c]) \
@@ -914,8 +1030,15 @@ with abas[0]:
                             "(fossas sépticas não são contadas)")
         if gnum == 1 and len(g0) and g0["perdas"].iloc[0] > 50:
             avisos_m.append("está no grupo 1 (atendido), mas perde mais da metade da água: ter rede não é o mesmo que ser eficiente")
-        if avisos_m:
-            st.warning("**Sobre os dados deste município**\n\n" + "\n".join(f"- {nome0} {a}." for a in avisos_m), icon="⚠️")
+        ler_m = [(f"Cada cartão compara {nome0} com o <b>município típico do mesmo tamanho</b>: o município do meio da "
+                  f"fila entre os que têm {porte0} habitantes (faixas do IBGE) e enviaram o dado. O valor do típico "
+                  "aparece embaixo de cada cartão.") if porte0 else
+                 f"Não há população de 2024 para {nome0}, então não foi possível compará-lo com municípios do mesmo tamanho.",
+                 "A seta mostra a diferença para esse típico, em pontos percentuais (p.p.): verde = melhor que o típico, "
+                 "vermelho = pior. Na água perdida, ficar abaixo do típico é bom (perde menos)."]
+        st.markdown(f"<div class='aprender'><b>Como ler os números de {nome0}</b><ul>"
+                    + "".join(f"<li>{t}</li>" for t in ler_m)
+                    + "".join(f"<li>⚠️ {nome0} {a}.</li>" for a in avisos_m) + "</ul></div>", unsafe_allow_html=True)
         fig = go.Figure()
         fim = []
         for c, cor, larg, traco in [("agua", AZUL, 3.5, "solid"), ("esgoto", LARANJA, 3.5, "solid"),
@@ -927,6 +1050,19 @@ with abas[0]:
         fig.update_layout(height=430, title=titulo(f"{nome0}: evolução dos quatro indicadores",
                                                    "% · anos sem ponto = o município não informou"))
         grafico(fig, "SNIS 2017–2022 e SINISA 2023–2024 · dados do município")
+        traj = []
+        for c in ("agua", "esgoto", "perdas"):
+            s_c = m0[c].dropna() if c in m0 else pd.Series(dtype=float)
+            if len(s_c) >= 2:
+                traj.append(f"{rot_m[c]}: de {fmt(s_c.iloc[0])}% em {s_c.index[0]} para {fmt(s_c.iloc[-1])}% em {s_c.index[-1]}.")
+            elif len(s_c) == 1:
+                traj.append(f"{rot_m[c]}: só há o dado de {s_c.index[0]} ({fmt(s_c.iloc[0])}%).")
+        explica(
+            mostra=f"Os quatro indicadores de {nome0}, ano a ano, de 2017 a 2024.",
+            ler="Cada linha é um indicador, com o nome na ponta direita. Ano sem ponto quer dizer que o município não "
+                "enviou o dado naquele ano. Em água e esgoto, subir é melhora; na água perdida (pontilhada), bom é descer.",
+            conclui=traj,
+            cuidado=[SERIE_CUIDADO[0]])
 
     with st.expander("Qualidade dos dados: quantos municípios informaram e quais números mudaram de forma estranha"):
         st.markdown(f"**Quanto dos municípios de cada estado informou cada dado em {ANO}**")
@@ -942,7 +1078,23 @@ with abas[0]:
         fig.update_layout(height=760, title=titulo(f"O esgoto e o tratamento são os dados menos informados ({ANO})",
                                                    "cada quadrado: % dos municípios do estado que informaram · vermelho = menos da metade"))
         grafico(fig, f"{sistema(ANO)} {ANO} · Figura 2 do artigo (2024)")
+        media_q = mq.mean().sort_values()
+        n_esg_baixo = int((mq["esgoto"] < 50).sum())
+        explica(
+            mostra=f"Para cada estado (linhas) e cada dado (colunas), a porcentagem dos municípios que enviaram aquele "
+                   f"dado em {ANO}.",
+            ler="O número dentro do quadrado é essa porcentagem. Azul = a maioria dos municípios informou; amarelo = "
+                "mais ou menos a metade; vermelho = poucos informaram. Os estados estão agrupados por região, de cima "
+                "para baixo: Norte, Nordeste, Centro-Oeste, Sudeste e Sul.",
+            conclui=[f"O dado menos informado é {ROT_Q[media_q.index[0]].lower()} (em média, {fmt(media_q.iloc[0], 0)}% dos "
+                     f"municípios de cada estado); o mais informado é {ROT_Q[media_q.index[-1]].lower()} "
+                     f"({fmt(media_q.iloc[-1], 0)}%).",
+                     f"No esgoto, em {plural(n_esg_baixo, 'estado', 'estados')}, menos da metade dos municípios informou."],
+            cuidado="no esgoto, município que não informou pode simplesmente não ter rede: a base não permite separar os dois casos.")
         st.markdown("**Mudanças de mais de 10 pontos percentuais de um ano para o outro, nos estados** (Quadro 4 do artigo)")
+        st.caption("Tabela: cada linha é uma mudança grande em um estado. \"De → para\" são os dois anos comparados; "
+                   "\"Mudança\" é quanto o valor subiu (+) ou caiu (−), em pontos percentuais; \"Explicação\" é a causa "
+                   "provável encontrada no estudo.")
         lista_s = []
         for c in IND:
             larga_c = UF_LARGA[c]
@@ -1002,14 +1154,40 @@ def aba_servico(aba, opcoes, servico):
                   help=f"A lei quer {meta:.0f}% em 2033.")
         k2.caption(f"Meta da lei: {meta:.0f}% em 2033")
     elif c == "perdas":
-        k2.metric("Acima da referência de 25%", f"{fmt(v_loc - 25)} p.p." if v_loc > 25 else "dentro da referência")
-        k2.caption("Referência do governo federal: perder no máximo 25%")
+        k2.metric("Água perdida além do aceitável", f"{fmt(v_loc - 25)} p.p. a mais" if v_loc > 25 else "Dentro do aceitável")
+        k2.caption(f"Perde {fmt(v_loc)}% da água tratada (cerca de {fmt(v_loc, 0)} litros a cada 100). O governo federal "
+                   "aceita perder no máximo 25%.")
     else:
-        k2.metric("Diferença para o atendimento de esgoto", f"{fmt(LOC.loc[ANO, 'esgoto'] - v_loc)} p.p.")
-        k2.caption("Mostra quanto do que é coletado ainda não é tratado (comparação aproximada)")
+        e_loc = LOC.loc[ANO, "esgoto"]
+        k2.metric("Distância entre coleta e tratamento", f"{fmt(abs(e_loc - v_loc))} p.p.")
+        k2.caption(f"Rede de esgoto: {fmt(e_loc)}% da população · esgoto tratado: {fmt(v_loc)}%. "
+                   + ("A diferença indica, de forma aproximada, esgoto que é coletado mas não é tratado."
+                      if e_loc >= v_loc else "Aqui o tratado supera o coletado porque as duas medidas usam bases "
+                      "diferentes (volume de esgoto × número de pessoas)."))
     var_17_21 = LOC.loc[2021, c] - LOC.loc[2017, c]
     k3.metric("Mudança de 2017 a 2021", pp(var_17_21), help="Período comparável do SNIS, sem troca de método.")
-    k3.caption("período mais longo sem troca de método")
+    k3.caption(f"de {fmt(LOC.loc[2017, c])}% para {fmt(LOC.loc[2021, c])}% · período mais longo com o mesmo método")
+    ritmo_k = var_17_21 / 4
+    if meta:
+        conc_k = (f"{sujeito(LOCAL_ID, True)} já atingiu a meta de {meta:.0f}%." if v_loc >= meta else
+                  f"Para chegar a {meta:.0f}% em 2033, {sujeito(LOCAL_ID)} precisaria avançar {fmt((meta - v_loc) / (2033 - ANO))} "
+                  f"pontos por ano; de 2017 a 2021, avançou em média {fmt(ritmo_k)} por ano.")
+    elif c == "perdas":
+        conc_k = (f"De cada 100 litros tratados, cerca de {fmt(v_loc, 0)} se perdem {LOCAL_PREP}. De 2017 a 2021, as "
+                  f"perdas {'subiram' if var_17_21 > 0 else 'caíram'} {fmt(abs(var_17_21))} pontos.")
+    else:
+        conc_k = (f"{fmt(v_loc)}% do esgoto produzido {LOCAL_PREP} passa por tratamento. A variação de {pp(var_17_21)} de 2017 a 2021 "
+                  "mostra quanto isso mudou no período com o mesmo método.")
+    explica(
+        mostra=f"{nome_c} {LOCAL_PREP} em {ANO}, em três números.",
+        ler="1º cartão: o valor do ano e a mudança desde o ano anterior (seta verde = melhora, vermelha = piora). "
+            + ("2º: quanto falta para a meta da lei para 2033. " if meta else
+               "2º: quanto passa do limite aceitável. " if c == "perdas" else
+               "2º: a distância entre quem tem rede de esgoto e o esgoto que é tratado. ")
+            + "3º: quanto mudou de 2017 a 2021, o período mais longo em que o método de cálculo foi o mesmo.",
+        conclui=conc_k,
+        cuidado=("Por que não há seta", "2017 é o primeiro ano da série." if ANO == 2017 else
+                 "2023 é o primeiro ano do SINISA, que mudou o cálculo.") if ANO in (2017, 2023) else None)
 
     # ---------- Regiões
     pergunta(f"Como estão as regiões em {ANO}?", com_ano=True)
@@ -1029,9 +1207,19 @@ def aba_servico(aba, opcoes, servico):
     if not asc:
         melhor_r, pior_r = pior_r, melhor_r
     fig.update_layout(height=330, xaxis_range=[0, 105], showlegend=False,
-                      title=titulo(f"{melhor_r}: {fmt(rr[melhor_r])}% · {pior_r}: {fmt(rr[pior_r])}%",
+                      title=titulo(f"Melhor situação: {melhor_r} ({fmt(rr[melhor_r])}%) · pior: {pior_r} ({fmt(rr[pior_r])}%)",
                                    unidade_c + ", " + str(ANO) + " · Brasil em azul escuro"))
     grafico(fig, f"{sistema(ANO)} {ANO} · dados oficiais por região · Tabela 3 do artigo (2024)")
+    explica(
+        mostra=f"{nome_c} em cada região e no Brasil em {ANO}, contando cada região como um todo.",
+        ler="Quanto maior a barra, maior o valor; "
+            + ("aqui, barra maior é melhor. " if asc else "aqui, barra menor é melhor (perde menos água). ")
+            + "A barra azul escura é o Brasil" + ("; a laranja é a região escolhida no filtro" if REG_R else "")
+            + (f"; a linha tracejada é a meta de {meta:.0f}%" if meta else "") + ". Nesse cálculo, as cidades grandes "
+            "pesam mais, porque têm mais gente e usam mais água.",
+        conclui=f"A diferença entre a melhor região ({melhor_r}, {fmt(rr[melhor_r])}%) e a pior ({pior_r}, "
+                f"{fmt(rr[pior_r])}%) é de {fmt(abs(rr[melhor_r] - rr[pior_r]))} pontos. O Brasil fica em "
+                f"{fmt(rr.get('Brasil'))}%.")
 
     # ---------- Mapa dos municípios e ranking dos estados
     todas = uf[(uf["nivel"] == "UF") & (uf["ano"] == ANO)][["UF", "regiao", c]].dropna().copy()
@@ -1070,17 +1258,36 @@ def aba_servico(aba, opcoes, servico):
             fig.update_layout(height=640, margin=dict(l=0, r=0, t=80, b=0),
                               title=titulo(f"Em {ANO}, {fmt(len(sem), 0)} dos {fmt(n_tot, 0)} municípios não informaram "
                                            f"{rotulo_ind(c, True)}",
-                                           "Como ler: cinza = não informou; nos demais, quanto mais escuro o azul, "
-                                           + ("maior o valor" if asc else "menor a perda")))
+                                           "cada pedaço do mapa é um município · cinza = não enviou o dado"))
             grafico(fig)
             st.markdown(f"<div class='legenda-mapa'><span class='q' style='background:{CINZA_MAPA}'></span>não informou"
-                        f"<span class='q' style='background:{ESCALA_AZUL[1]}'></span>{'pouco' if asc else 'muita perda'}"
-                        f"<span class='q' style='background:{ESCALA_AZUL[-1]}'></span>{'muito' if asc else 'pouca perda'}</div>",
+                        f"<span class='q' style='background:{ESCALA_AZUL[1]}'></span>{'valor baixo' if asc else 'perde muita água'}"
+                        f"<span class='q' style='background:{ESCALA_AZUL[-1]}'></span>{'valor alto' if asc else 'perde pouca água'}</div>",
                         unsafe_allow_html=True)
-            st.caption(f"Fonte: {sistema(ANO)} {ANO} e mapa dos municípios do IBGE. O Brasil tem 5.570 municípios; 5 "
-                       "deles nunca aparecem nas bases (em cinza bem claro)."
-                       + (" No esgoto, o cinza reúne quem não tem rede e quem tem rede, mas não informou: a base não "
-                          "permite separar." if c in ("esgoto", "tratamento") else ""))
+            st.caption(f"Fonte: {sistema(ANO)} {ANO} e mapa dos municípios do IBGE.")
+            n_com = len(com)
+            med_m = com[c].median()
+            if c == "agua":
+                bom = f"{qtd(int((com[c] >= 99).sum()), 'já atingiu', 'já atingiram')} a meta de 99%"
+            elif c == "esgoto":
+                bom = f"{qtd(int((com[c] >= 90).sum()), 'já atingiu', 'já atingiram')} a meta de 90%"
+            elif c == "perdas":
+                bom = f"{qtd(int((com[c] <= 25).sum()), 'perde', 'perdem')} até 25% da água (o aceitável)"
+            else:
+                bom = f"{qtd(int((com[c] >= 80).sum()), 'trata', 'tratam')} 80% ou mais do esgoto"
+            explica(
+                mostra=f"{nome_c} em cada município {LOCAL_DE} em {ANO}.",
+                ler="Passe o mouse sobre um município para ver o nome e o valor. Cinza = o município não enviou o dado "
+                    "neste ano. Nos demais, "
+                    + ("quanto mais escuro o azul, maior o valor (melhor). " if asc else
+                       "quanto mais escuro o azul, menor a perda (melhor); azul claro = perde muita água. ")
+                    + "Cinza bem claro = um dos 5 municípios do Brasil que nunca aparecem nas bases (o país tem 5.570). "
+                      "Use a roda do mouse para aproximar.",
+                conclui=(f"{fmt(n_com, 0)} dos {fmt(n_tot, 0)} municípios ({fmt(n_com / max(n_tot, 1) * 100, 0)}%) enviaram "
+                         f"o dado. Entre eles, o município típico tem {fmt(med_m)}%, e {bom}.") if n_com else
+                        "Nenhum município do recorte enviou o dado neste ano.",
+                cuidado="no esgoto, o cinza reúne quem não tem rede e quem tem rede mas não informou: a base não "
+                        "permite separar." if c in ("esgoto", "tratamento") else None)
         else:
             st.info("O mapa dos municípios não foi encontrado na pasta dados/.")
     with c_rank:
@@ -1093,6 +1300,18 @@ def aba_servico(aba, opcoes, servico):
         ranking(d, c, tit, f"{unidade_c}, {ANO} · do melhor (no alto) para o pior",
                 f"{sistema(ANO)} {ANO} · dados oficiais por estado" + (" · Figura 6 do artigo (esgoto, 2024)" if c == "esgoto" else ""),
                 meta=meta, asteriscos=atip, maior_melhor=asc)
+        if len(d):
+            d_ord = d.sort_values(c, ascending=not asc)
+            b_, w_ = d_ord.iloc[0], d_ord.iloc[-1]
+            explica(
+                mostra=f"{nome_c} em cada estado {('do ' + REG_R) if REG_R else 'do Brasil'} em {ANO}, contando o "
+                       "estado inteiro.",
+                ler="Os estados estão em ordem, do melhor (no alto) para o pior (embaixo). "
+                    + (f"A linha tracejada é a meta de {meta:.0f}%. " if meta else "")
+                    + ("A barra laranja é o estado escolhido no filtro. " if UF_R else "")
+                    + ("O asterisco (*) marca valor que pede cautela." if atip else ""),
+                conclui=(f"Melhor: {UF_NOME[b_['UF']][0]} ({fmt(b_[c])}%). Pior: {UF_NOME[w_['UF']][0]} ({fmt(w_[c])}%)."
+                         if len(d) > 1 else f"{UF_NOME[b_['UF']][0]}: {fmt(b_[c])}%."))
 
     # ---------- Esgoto: pessoas × municípios
     if c == "esgoto":
@@ -1120,6 +1339,15 @@ def aba_servico(aba, opcoes, servico):
                                            "dos municípios não têm", f"esgoto, {ANO}"))
             grafico(fig, f"{sistema(ANO)} {ANO} · municípios que informaram água e perdas (os mesmos dos grupos) · "
                          "Figura 7 do artigo (2024)")
+            explica(
+                mostra="Duas medidas lado a lado para cada lugar: a parte da população com rede de esgoto (azul, o dado "
+                       "oficial) e a parte dos municípios que não têm rede (vermelho).",
+                ler="Se as duas medidas contassem a mesma coisa, azul alto viria junto com vermelho baixo. Quando as "
+                    "duas barras são altas ao mesmo tempo, muita gente tem rede (nas cidades grandes), mas muitos "
+                    "municípios (os pequenos) não têm nenhuma.",
+                conclui=f"{nome_lugar(g_ex)}: {fmt(agreg[g_ex])}% das pessoas têm rede, mas {fmt(sem_rede[g_ex])}% dos "
+                        "municípios não têm.",
+                cuidado="município que não informou rede de esgoto conta como sem rede: a base não permite separar.")
         with cg2:
             dist = serie[(serie["ano"] == ANO) & serie["agua"].notna() & serie[dim].isin(ordem_dim)].assign(
                 esgoto0=lambda x: x["esgoto"].fillna(0))
@@ -1130,10 +1358,18 @@ def aba_servico(aba, opcoes, servico):
             sem_med = [g_ for g_ in ordem_dim if med_d.get(g_, np.nan) == 0]
             fig.update_layout(height=460, yaxis_range=[0, 100], yaxis_title="% da população com rede de esgoto",
                               showlegend=False,
-                              title=titulo(("O município típico não tem rede em: " + ", ".join(sem_med)) if sem_med
-                                           else "Em todos os lugares mostrados, o município típico tem rede",
-                                           "cada caixa resume os municípios; a linha no meio é o município típico"))
+                              title=titulo(("O município típico não tem rede de esgoto em: " + ", ".join(nome_lugar(x) for x in sem_med))
+                                           if sem_med else "Em todos os lugares mostrados, o município típico tem rede de esgoto",
+                                           "cada caixa reúne os municípios do lugar · linha do meio = município típico"))
             grafico(fig, f"{sistema(ANO)} {ANO} · municípios sem rede contam como 0% · Figura 8 do artigo (2024)")
+            explica(
+                mostra="Como os municípios de cada lugar se espalham na rede de esgoto. Aqui cada município conta igual, "
+                       "seja grande ou pequeno.",
+                ler="A linha no meio da caixa é o município típico: metade dos municípios fica acima e metade abaixo. "
+                    "A caixa contém a metade dos municípios que fica no meio, e as hastes vão do menor ao maior valor. "
+                    "Caixa achatada no zero = a maioria dos municípios não tem rede.",
+                conclui=(f"O município típico não tem rede de esgoto {lista_e(em_lugar(x) for x in sem_med)}." if sem_med else
+                         f"O município típico com menos rede está {em_lugar(med_d.idxmin())} ({fmt(med_d.min())}%)."))
         aprender([f"No Brasil, em {ANO}, {fmt(tip['sem_rede'].mean() * 100, 0)}% dos municípios não têm rede de esgoto informada.",
                   f"No município típico do país, a rede de esgoto atende {fmt(tip['esgoto'].fillna(0).median())}% da população, "
                   f"contra {fmt(BR.loc[ANO, 'esgoto'])}% no dado oficial: o dado oficial é puxado pelas cidades grandes.",
@@ -1147,16 +1383,54 @@ def aba_servico(aba, opcoes, servico):
         fig = go.Figure(go.Box(x=dist[dim], y=dist[c], marker_color=CEREJA if c == "perdas" else AZUL, boxpoints=False,
                                hoverinfo="skip"))
         fig.update_xaxes(categoryorder="array", categoryarray=ordem_dim)
-        med_d = dist.groupby(dim)[c].median().reindex(ordem_dim)
+        med_d = dist.groupby(dim)[c].median().reindex(ordem_dim).dropna()
+        q_d = dist.groupby(dim)[c].quantile([.25, .75]).unstack().reindex(med_d.index)
         g_pior = med_d.idxmax() if not asc else med_d.idxmin()
+        g_melhor = med_d.idxmin() if not asc else med_d.idxmax()
+        frase_u = {"agua": "da população com água pela rede", "perdas": "da água perdida",
+                   "tratamento": "do esgoto tratado"}[c]
+        if len(med_d) > 1:
+            tit_b = (f"{em_lugar(g_melhor, True)}, o município típico tem {fmt(med_d[g_melhor])}% {frase_u}; "
+                     f"{em_lugar(g_pior)}, {fmt(med_d[g_pior])}%")
+        else:
+            tit_b = f"{em_lugar(g_pior, True)}, o município típico tem {fmt(med_d[g_pior])}% {frase_u}"
         fig.update_layout(height=430, yaxis_range=[0, 100], yaxis_title=unidade_c, showlegend=False,
-                          title=titulo(f"Município típico: {fmt(med_d.min())}% a {fmt(med_d.max())}% entre os lugares mostrados",
-                                       "cada caixa resume os municípios que informaram; a linha no meio é o município típico"))
+                          title=titulo(tit_b, "cada caixa reúne os municípios que enviaram o dado · linha do meio = "
+                                              "município típico"))
         grafico(fig, f"{sistema(ANO)} {ANO} · municípios que informaram" + (" · Figura 8 do artigo (2024)" if c == "perdas" else ""))
-        aprender([f"O município típico em pior situação está {('no ' + g_pior) if g_pior in REGIOES else ('em ' + str(g_pior))}: "
-                  f"{fmt(med_d[g_pior])}%.",
-                  "Caixas altas mostram muita diferença entre os municípios do mesmo lugar.",
-                  "Só entram os municípios que informaram o dado neste ano."])
+        alt_q = (q_d[.75] - q_d[.25])
+        g_alt = alt_q.idxmax()
+        # Ligação com os dados oficiais (região/estado contado como um todo)
+        oficial = uf[uf["ano"] == ANO].set_index("UF")[c].reindex(med_d.index)
+        dif_o = (oficial - med_d).dropna()
+        ligacao = None
+        if len(dif_o):
+            g_l = dif_o.abs().idxmax()
+            maior = oficial[g_l] > med_d[g_l]
+            sentido = ({"agua": "as cidades grandes são mais bem atendidas que as pequenas",
+                        "perdas": "as cidades grandes perdem proporcionalmente mais água que as pequenas",
+                        "tratamento": "as cidades grandes tratam mais esgoto que as pequenas"} if maior else
+                       {"agua": "as cidades grandes são menos atendidas que as pequenas",
+                        "perdas": "as cidades grandes perdem proporcionalmente menos água que as pequenas",
+                        "tratamento": "as cidades grandes tratam menos esgoto que as pequenas"})[c]
+            onde = "das regiões" if dim == "regiao" else "dos estados"
+            ligacao = (f"Por que os números são diferentes do gráfico {onde}",
+                       f"lá, {'cada região é contada' if dim == 'regiao' else 'cada estado é contado'} como um todo, e as cidades "
+                       f"grandes pesam mais; aqui, cada município conta igual. {em_lugar(g_l, True)}, o dado oficial é "
+                       f"{fmt(oficial[g_l])}%, mas o município típico tem {fmt(med_d[g_l])}%: {sentido}.")
+        explica(
+            mostra=f"Como os valores de {nome_c.lower()} se espalham entre os municípios de cada "
+                   f"{'estado' if dim == 'UF' else 'região'}, em {ANO}. Aqui cada município conta igual, seja grande ou pequeno.",
+            ler="A linha no meio da caixa é o município típico: metade dos municípios fica acima e metade abaixo. A "
+                "caixa contém a metade dos municípios que fica no meio. As hastes vão do município com o menor valor "
+                "até o de maior valor. Quanto mais alta a caixa, maior a diferença entre os municípios do mesmo lugar."
+                + (" Aqui, quanto mais baixo, melhor (perde menos água)." if c == "perdas" else ""),
+            conclui=([f"O município típico em pior situação está {em_lugar(g_pior)} ({fmt(med_d[g_pior])}%).",
+                      f"A maior diferença entre municípios está {em_lugar(g_alt)}: a metade do meio vai de "
+                      f"{fmt(q_d.loc[g_alt, .25])}% a {fmt(q_d.loc[g_alt, .75])}%."] if len(med_d) > 1 else
+                     [f"{em_lugar(g_pior, True)}, o município típico tem {fmt(med_d[g_pior])}%, e a metade do meio dos "
+                      f"municípios vai de {fmt(q_d.loc[g_pior, .25])}% a {fmt(q_d.loc[g_pior, .75])}%."]),
+            cuidado=[ligacao, "só entram os municípios que enviaram o dado neste ano."])
 
     # ---------- Evolução
     st.divider()
@@ -1189,7 +1463,20 @@ def aba_servico(aba, opcoes, servico):
         acao = f"{LOCAL_NOME}: {pp(d_l)} de 2017 a 2021, {'melhor' if melhor_que else 'pior'} que o Brasil ({pp(d_br)})"
     fig.update_layout(title=titulo(acao, "regiões em cinza, Brasil em azul, o lugar escolhido no filtro em laranja"), height=500)
     grafico(fig, "SNIS 2017–2022 e SINISA 2023–2024 · dados oficiais")
-    nota("Como ler este gráfico", SERIE_ITENS)
+    reg24_c = uf[(uf["nivel"] == "Região") & (uf["ano"] == 2024)].set_index("UF")[c]
+    explica(
+        mostra=f"{nome_c} ano a ano, de 2017 a 2024, nas cinco regiões"
+               + (f", no Brasil e {em_lugar(UF_R)}." if UF_R else " e no Brasil."),
+        ler="Cada linha é um lugar, com o nome na ponta direita. Azul grosso = Brasil; laranja = o lugar escolhido no "
+            "filtro; cinza = as demais regiões. "
+            + ("Linha subindo é melhora. " if asc else "Aqui, linha descendo é melhora (perde menos água). ")
+            + (f"A linha tracejada é a meta de {meta:.0f}% para 2033. " if meta else "")
+            + "Passe o mouse num ponto para ver o valor e quanto mudou naquele ano.",
+        conclui=[f"Variação do Brasil: {pp(d_br)} de 2017 a 2021 e {pp(BR.loc[2024, c] - BR.loc[2023, c])} de 2023 a 2024 "
+                 "(os dois períodos em que o método foi o mesmo).",
+                 f"Em 2024, a distância entre a região com maior valor ({reg24_c.idxmax()}, {fmt(reg24_c.max())}%) e a "
+                 f"com menor ({reg24_c.idxmin()}, {fmt(reg24_c.min())}%) é de {fmt(reg24_c.max() - reg24_c.min())} pontos."],
+        cuidado=SERIE_CUIDADO)
 
     # ---------- Comparar
     pergunta("Comparar lugares ao longo do tempo", fixo="escolha até 5")
@@ -1216,6 +1503,17 @@ def aba_servico(aba, opcoes, servico):
         rotulos_fim(fig, fim)
         fig.update_layout(height=460, title=titulo(f"{nome_c}: " + ", ".join(r for r, *_ in fim), unidade_c))
         grafico(fig, "SNIS 2017–2022 e SINISA 2023–2024 · dados oficiais")
+        fim_ok = [f for f in fim if pd.notna(f[1])]
+        conc_cmp = None
+        if len(fim_ok) > 1:
+            melhor_c = (max if asc else min)(fim_ok, key=lambda f: f[1])
+            conc_cmp = f"Em 2024, o melhor valor entre os lugares escolhidos é {melhor_c[0]} ({fmt(melhor_c[1])}%)."
+        explica(
+            mostra="A evolução dos lugares escolhidos na caixa acima, lado a lado.",
+            ler="Acrescente ou retire lugares na caixa (até 5). O nome de cada lugar aparece na ponta direita da sua "
+                "linha. " + ("Linha subindo é melhora." if asc else "Aqui, linha descendo é melhora."),
+            conclui=conc_cmp,
+            cuidado=[SERIE_CUIDADO[0]])
 
     # ---------- Esgoto: tamanho do município
     if c == "esgoto":
@@ -1240,13 +1538,23 @@ def aba_servico(aba, opcoes, servico):
         grandes = tab_p.iloc[-1] if len(tab_p) else None
         if pequenos is not None:
             v_gr = grandes['Sem rede de esgoto (%)']
-            aprender([f"Quanto menor o município, maior a falta de rede: {fmt(pequenos['Sem rede de esgoto (%)'])}% dos "
-                      f"municípios {tab_p.index[0]} habitantes não têm rede de esgoto, contra "
-                      + (f"nenhum dos municípios {tab_p.index[-1]} habitantes." if v_gr == 0 else
-                         f"{fmt(v_gr)}% dos municípios {tab_p.index[-1]} habitantes."),
-                      "A água perdida não depende do tamanho: no município típico, as perdas são parecidas em todas as faixas.",
-                      f"Os pequenos também informam menos: {fmt(pequenos['Informam o esgoto tratado (%)'])}% informam o "
-                      f"esgoto tratado, contra {fmt(grandes['Informam o esgoto tratado (%)'])}% dos maiores."])
+            explica(
+                mostra=f"Os municípios {LOCAL_DE} separados pelo número de habitantes (faixas do IBGE), com cinco medidas "
+                       "para cada faixa em 2024.",
+                ler="Cada linha é uma faixa de tamanho, do menor para o maior. Colunas: <i>Municípios</i> = quantos "
+                    "há na faixa; <i>Sem rede de esgoto</i> = % dos municípios da faixa sem rede; <i>Esgoto</i> e "
+                    "<i>Água perdida no município típico</i> = o valor do município do meio da faixa; <i>Informam o "
+                    "esgoto tratado</i> = % que envia esse dado; <i>No grupo 1</i> = % que ficou no grupo com rede de "
+                    "esgoto (veja a Visão Geral).",
+                conclui=[f"Quanto menor o município, maior a falta de rede: {fmt(pequenos['Sem rede de esgoto (%)'])}% dos "
+                         f"municípios {tab_p.index[0]} habitantes não têm rede de esgoto, contra "
+                         + (f"nenhum dos municípios {tab_p.index[-1]} habitantes." if v_gr == 0 else
+                            f"{fmt(v_gr)}% dos municípios {tab_p.index[-1]} habitantes."),
+                         "A água perdida quase não depende do tamanho: no município típico, as perdas são parecidas em "
+                         "todas as faixas.",
+                         f"Os pequenos também informam menos: {fmt(pequenos['Informam o esgoto tratado (%)'])}% informam o "
+                         f"esgoto tratado, contra {fmt(grandes['Informam o esgoto tratado (%)'])}% dos maiores."],
+                cuidado="município que não informou rede de esgoto conta como sem rede.")
         ev = pm.dropna(subset=["porte"]).groupby(["porte", "ano"], observed=True)["sem_rede"].mean().reset_index()
         ev["sem_rede"] *= 100
         fig = go.Figure()
@@ -1262,6 +1570,16 @@ def aba_servico(aba, opcoes, servico):
         fig.update_layout(height=470, title=titulo("Nos municípios pequenos, a falta de rede de esgoto parou de diminuir depois de 2021",
                                                    "% dos municípios sem rede de esgoto, por faixa de tamanho"))
         grafico(fig, "SNIS 2017–2022 e SINISA 2023–2024 · tamanho pela população de 2024")
+        p5 = ev[ev["porte"] == "até 5 mil"].set_index("ano")["sem_rede"]
+        explica(
+            mostra="Para cada faixa de tamanho, a porcentagem dos municípios sem rede de esgoto, ano a ano.",
+            ler="Cada linha é uma faixa, com o nome na ponta direita; a mais grossa é a dos menores municípios (até 5 mil "
+                "habitantes). Linha descendo = mais municípios ganhando rede de esgoto.",
+            conclui=(f"Nos municípios com até 5 mil habitantes, a falta de rede foi de {fmt(p5.get(2017))}% em 2017 para "
+                     f"{fmt(p5.get(2021))}% em 2021 e está em {fmt(p5.get(2024))}% em 2024"
+                     + (": depois de 2021, a queda praticamente parou." if abs(p5.get(2024, np.nan) - p5.get(2021, np.nan)) < 2
+                        else ".") if len(p5) else None),
+            cuidado=[SERIE_CUIDADO[0], "município que não informou rede de esgoto conta como sem rede."])
 
     larga = UF_LARGA[c].reindex(d["UF"]).copy()
     larga.index = [UF_NOME[u][0] for u in larga.index]
@@ -1270,6 +1588,9 @@ def aba_servico(aba, opcoes, servico):
     larga["Mudança 2017–2021"] = larga["2021"] - larga["2017"]
     larga["Mudança 2023–2024"] = larga["2024"] - larga["2023"]
     with st.expander("Tabela por estado, ano a ano"):
+        st.caption(f"Tabela: cada linha é um estado; as colunas de 2017 a 2024 trazem {rotulo_ind(c, True)} em cada ano, em %. "
+                   "As duas últimas mostram quanto mudou, em pontos percentuais, nos dois períodos em que o método foi "
+                   "o mesmo. \"...\" = sem dado. Clique no nome de uma coluna para ordenar.")
         tabela_br(larga.rename_axis("Estado").reset_index(), hide_index=True)
         baixar(larga.rename_axis("Estado").reset_index(), f"estados_{c}_{LOCAL_ID}.csv")
     fichas([c])
@@ -1314,6 +1635,17 @@ with abas[3]:
     k3.metric(f"Ruas com rede para água da chuva, {ANO}", pct(val("rede_pluvial_mediana", ANO)), var_rd("rede_pluvial_mediana"),
               help="% das ruas urbanas com tubulação ou canal subterrâneo para a chuva, no município típico.")
     k3.caption("no município típico (mediana)")
+    v_ina = val("mun_inadequada_100_pct", ANO)
+    explica(
+        mostra=f"Três números sobre lixo e água da chuva {LOCAL_PREP} em {ANO}.",
+        ler="1º cartão: % da população que tem o lixo de casa recolhido. 2º: % dos municípios que mandam todo o lixo "
+            "recolhido para lixão ou aterro controlado, destinos que não são os corretos (aqui, quanto menor, melhor). "
+            "3º: no município típico, % das ruas com tubulação ou canal para escoar a água da chuva. A seta mostra a "
+            "mudança desde o ano anterior.",
+        conclui=[f"O lixo é recolhido para {fmt(val('coleta', ANO))}% das pessoas, mas, no município típico, só "
+                 f"{fmt(val('rede_pluvial_mediana', ANO))}% das ruas têm rede para a chuva.",
+                 f"{fmt(v_ina)}% dos municípios mandam todo o lixo para destino inadequado." if pd.notna(v_ina) else None],
+        cuidado=("Por que o 2º cartão está vazio", "esse dado só passou a existir com o SINISA, em 2023.") if ANO <= 2022 else None)
 
     pergunta("Está melhorando?")
     fig = go.Figure()
@@ -1330,22 +1662,44 @@ with abas[3]:
         f"{fmt(val('rede_pluvial_mediana', 2024), 0)}% das ruas têm rede para a chuva (2024)",
         "lixo: % da população · ruas: % das ruas do município típico · lixão: % dos municípios"))
     grafico(fig, "SNIS 2017–2022 e SINISA 2023–2024 · todos os municípios que responderam em cada ano · Figura 9 do artigo (Brasil)")
-    aprender([f"Recolher o lixo é o serviço mais perto de chegar a todos: {fmt(val('coleta', 2024), 0)}% da população {LOCAL_PREP}.",
-              f"A drenagem é o mais atrasado: no município típico, só {fmt(val('rede_pluvial_mediana', 2024), 0)}% das ruas "
-              "têm rede para a água da chuva.",
-              "Pavimentar não é drenar: há muito mais ruas pavimentadas do que ruas com rede para a chuva."])
-    st.caption("O número de municípios que responde aumenta ao longo dos anos. Em 2020 e 2021 entraram muitos municípios "
-               "pequenos, o que mexe na média sem que o serviço tenha mudado.")
+    explica(
+        mostra=f"Como o lixo e a drenagem mudaram {LOCAL_PREP}, de 2017 a 2024.",
+        ler="Cada linha é uma medida, com o nome na ponta direita. Azul = % da população com lixo recolhido; laranja = "
+            "% das ruas com rede para a chuva no município típico; cinza = % das ruas pavimentadas no município típico; "
+            "vermelho = % dos municípios que mandam todo o lixo para lixão (só desde 2023; aqui, menor é melhor).",
+        conclui=[f"Recolher o lixo é o serviço mais perto de chegar a todos: {fmt(val('coleta', 2024), 0)}% da população {LOCAL_PREP}.",
+                 f"A drenagem é o mais atrasado: no município típico, só {fmt(val('rede_pluvial_mediana', 2024), 0)}% das ruas "
+                 "têm rede para a água da chuva.",
+                 "Pavimentar não é drenar: há muito mais ruas pavimentadas do que ruas com rede para a chuva."],
+        cuidado=[SERIE_CUIDADO[0],
+                 ("Municípios que entram na conta", "o número de municípios que responde aumenta ao longo dos anos. Em "
+                  "2020 e 2021 entraram muitos municípios pequenos, o que mexe no valor sem que o serviço tenha mudado.")])
 
     pergunta("Quais estados estão melhor e pior?", com_ano=True)
     r_ano = rd_uf[(rd_uf["ano"] == ANO) & rd_uf["UF"].isin([u for u in UFS if (REG_R is None or REGIAO_DA_UF[u] == REG_R)])].copy()
     cl1, cl2 = st.columns(2)
+    rc = r_ano.dropna(subset=["coleta"]).sort_values("coleta", ascending=False)
+    rp = r_ano.dropna(subset=["rede_pluvial_mediana"]).sort_values("rede_pluvial_mediana", ascending=False)
+
+    def extremos(dd, col):
+        if not len(dd):
+            return "sem dado"
+        if len(dd) == 1:
+            return f"{UF_NOME[dd.iloc[0]['UF']][0]}: {fmt(dd.iloc[0][col])}%"
+        return (f"maior {em_lugar(dd.iloc[0]['UF'])} ({fmt(dd.iloc[0][col])}%) e menor "
+                f"{em_lugar(dd.iloc[-1]['UF'])} ({fmt(dd.iloc[-1][col])}%)")
     with cl1:
-        ranking(r_ano.dropna(subset=["coleta"]), "coleta", "Lixo recolhido", f"% da população, {ANO} · do melhor para o pior",
-                f"{sistema(ANO)} {ANO}")
+        ranking(rc, "coleta", "Lixo recolhido",
+                f"% da população, {ANO} · do melhor (no alto) para o pior", f"{sistema(ANO)} {ANO}")
     with cl2:
-        ranking(r_ano.dropna(subset=["rede_pluvial_mediana"]), "rede_pluvial_mediana", "Ruas com rede para a água da chuva",
-                f"% das ruas no município típico, {ANO} · do melhor para o pior", f"{sistema(ANO)} {ANO}")
+        ranking(rp, "rede_pluvial_mediana", "Ruas com rede para a água da chuva",
+                f"% das ruas no município típico, {ANO} · do melhor (no alto) para o pior", f"{sistema(ANO)} {ANO}")
+    explica(
+        mostra=f"Os estados em ordem, do melhor (no alto) para o pior, em {ANO}: à esquerda, lixo recolhido; à direita, "
+               "ruas com rede para a água da chuva.",
+        ler="Quanto maior a barra, melhor. A barra laranja é o estado escolhido no filtro. À esquerda, o valor é a % da "
+            "população do estado; à direita, é a % das ruas do município típico do estado.",
+        conclui=[f"Lixo recolhido: {extremos(rc, 'coleta')}.", f"Ruas com rede para a chuva: {extremos(rp, 'rede_pluvial_mediana')}."])
     baixar(r_ano[["UF", "coleta", "mun_inadequada_100_pct", "rede_pluvial_mediana"]], f"residuos_{LOCAL_ID}_{ANO}.csv")
     fichas(["coleta", "inadequada", "rede_pluvial"])
 
@@ -1395,6 +1749,14 @@ with abas[4]:
     k1.metric("Chegam até 2033", plural(int(cont.get(3, 0)), "estado", "estados"))
     k2.metric("Chegam entre 2034 e 2040", plural(int(cont.get(2, 0)), "estado", "estados"))
     k3.metric("Depois de 2040 ou não avançam", plural(int(cont.get(1, 0)), "estado", "estados"))
+    explica(
+        mostra=f"Quantos estados {('do ' + REG_R) if REG_R else 'do Brasil'} chegariam à meta de {meta_s:.0f}% "
+               f"{'de esgoto' if ind_s == 'esgoto' else 'de água'} se continuassem avançando no mesmo ritmo de {rot_j}.",
+        ler="Os estados são divididos em três situações, conforme o ano em que chegariam à meta. Para trocar o período "
+            "usado para medir o ritmo, use os botões da caixa acima.",
+        conclui=f"{qtd(int(cont.get(3, 0)), 'estado chega', 'estados chegam').capitalize()} até 2033; "
+                f"{qtd(int(cont.get(1, 0)), 'estado só chega', 'estados só chegam')} depois de 2040 ou "
+                f"{'não avança' if int(cont.get(1, 0)) == 1 else 'não avançam'}, se nada mudar.")
     if ind_s == "esgoto" and "RR" in t.loc[t["status"] == 3, "UF"].tolist():
         st.warning("**Roraima precisa de cuidado.** O estado aparece no ritmo da meta, mas o avanço veio só da capital, "
                    "Boa Vista, onde vivem 66% dos moradores: lá, a rede de esgoto passou de 62,5% para 92,1% da população "
@@ -1426,13 +1788,19 @@ with abas[4]:
     grafico(fig, f"SNIS e SINISA · ritmo medido em {rot_j}, a partir do valor de 2024 · Figura 11 do artigo (esgoto, 2017–2021)")
     limite = tt[(tt["status"] == 3) & ((tt["ritmo_observado"] - tt["ritmo_necessario"]).abs() < 0.3) & (tt["ritmo_necessario"] > 0)]
     gapmax = tt.assign(r=tt["ritmo_necessario"] - tt["ritmo_observado"].clip(lower=0)).sort_values("r").iloc[-1]
-    itens = [f"{plural(int(cont.get(3, 0)), 'estado chega', 'estados chegam')} à meta até 2033 se mantiver o ritmo de {rot_j}."]
+    itens = [f"{qtd(int(cont.get(3, 0)), 'estado chega', 'estados chegam').capitalize()} à meta até 2033 se {'mantiverem' if int(cont.get(3, 0)) > 1 else 'mantiver'} o ritmo de {rot_j}."]
     if len(limite):
         itens.append("Chegam exatamente em 2033, no limite (qualquer freada os tira da meta): <b>"
                      + ", ".join(UF_NOME[u][0] for u in limite["UF"]) + "</b>.")
     itens.append(f"Maior distância: <b>{UF_NOME[gapmax['UF']][0]}</b> precisaria avançar {fmt(gapmax['ritmo_necessario'], 1)} "
                  f"pontos por ano e avançou {fmt(max(gapmax['ritmo_observado'], 0), 1)}.")
-    aprender(itens)
+    explica(
+        mostra="Para cada estado, duas barras: quanto ele precisaria avançar por ano para chegar à meta em 2033 (barra "
+               f"cinza, larga) e quanto avançou de fato por ano em {rot_j} (barra fina).",
+        ler="Se a barra fina passa do fim da cinza, o estado avança no ritmo da meta (verde). Se fica antes, avança "
+            "abaixo do necessário (azul). Estado sem barra cinza já atingiu a meta; estado sem barra fina não avançou "
+            "ou recuou no período. Os valores estão em pontos percentuais por ano.",
+        conclui=itens)
 
     pergunta("Simulador: e se o ritmo mudar?", fixo="escolha o ritmo")
     with caixa():
@@ -1490,7 +1858,22 @@ with abas[4]:
                       title=titulo(f"{nome_s}: {fmt(proj_v[-1])}% em 2033 no ritmo escolhido; {ano_meta}",
                                    "azul = valor real · laranja tracejado = simulação · cinza pontilhado = caminho até a meta"))
     grafico(fig, "SNIS 2017–2022 e SINISA 2023–2024 · simulação a partir de 2024")
+    obs_s = max(p["ritmo_observado"], 0.0)
+    suj_s = sujeito(id_s)
+    explica(
+        mostra=f"O que aconteceria com {suj_s} até 2033 se avançasse no ritmo escolhido na caixa acima.",
+        ler="Linha azul: os valores reais de 2017 a 2024. Laranja tracejada: a simulação a partir de 2024. Cinza "
+            "pontilhada: o caminho que levaria exatamente à meta em 2033. Linha vermelha: a meta. Troque o ritmo na "
+            "caixa para ver a simulação mudar.",
+        conclui=[f"No ritmo de {fmt(ritmo, 2)} pontos por ano, {suj_s} chegaria a {fmt(proj_v[-1])}% em 2033; {ano_meta}.",
+                 (f"Para chegar à meta, precisaria de {fmt(p['ritmo_necessario'], 2)} pontos por ano"
+                  + (f", {fmt(p['ritmo_necessario'] / obs_s, 1)} vezes o que avançou em {rot_j}." if obs_s > 0.01 else "."))
+                 if p["ritmo_necessario"] > 0 else None],
+        cuidado="é um cenário, não uma previsão: supõe que o ritmo fique igual todos os anos.")
     with st.expander("Tabela dos estados"):
+        st.caption("Tabela: cada linha é um estado. \"Valor em 2024\" é o ponto de partida; \"Avançou por ano\" é o ritmo "
+                   "medido no período escolhido; \"Precisaria avançar por ano\" é o ritmo para chegar à meta em 2033; "
+                   "\"Ano em que chegaria à meta\" supõe que o ritmo medido continue igual.")
         tab = t.sort_values(["status", "valor_2024"], ascending=[False, False]).assign(Estado=lambda x: x["UF"].map(lambda u: UF_NOME[u][0]))[
             ["Estado", "Situação", "valor_2024", "ritmo_observado", "ritmo_necessario", "ano_rotulo"]].rename(columns={
             "valor_2024": "Valor em 2024 (%)", "ritmo_observado": f"Avançou por ano, {rot_j} (p.p.)",
