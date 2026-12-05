@@ -62,7 +62,7 @@ st.markdown(f"""
 html, body, [class*="css"], .stMarkdown, [data-testid="stMetric"] {{ font-family: 'Inter', sans-serif; }}
 .stApp {{ background: {FUNDO}; }}
 .block-container {{ padding-top: 1.6rem; max-width: 1400px; }}
-h1 {{ font-weight: 700 !important; color: {TEXTO}; letter-spacing: -.5px; font-size: 1.95rem !important; }}
+h1 {{ font-weight: 700 !important; color: {TEXTO}; letter-spacing: -.5px; font-size: 1.7rem !important; }}
 h2, h3 {{ font-weight: 600 !important; color: {TEXTO}; }}
 [data-testid="stMetricValue"], .num, table {{ font-variant-numeric: tabular-nums; }}
 [data-testid="stMetric"] {{ background: {CARTAO}; border-radius: 16px; padding: 16px 20px; border: 1px solid {BORDA};
@@ -1234,25 +1234,27 @@ def aba_servico(aba, opcoes, servico):
             mm = serie[(serie["ano"] == ANO) & serie["cod6"].isin(COD_R)][["cod6", "municipio", "UF", c]]
             com = mm.dropna(subset=[c])
             ids_geo = [f["id"] for f in geo["features"]]
+            informou = set(com["cod6"])                      # calculado uma vez só (antes era refeito para cada município)
             fora = [k for k in ids_geo if k not in COD_R]
-            sem = [k for k in ids_geo if k in COD_R and k not in set(com["cod6"])]
+            sem = [k for k in ids_geo if k in COD_R and k not in informou]
             nm = nomes["municipio"]
-            fig = go.Figure()
-            if fora:
-                fig.add_trace(go.Choropleth(geojson=geo, locations=fora, featureidkey="id", z=[0] * len(fora),
-                                            colorscale=[[0, "#f3f3f3"], [1, "#f3f3f3"]], showscale=False, marker_line_width=0,
-                                            hovertemplate="Município fora das bases: nunca informou ao SNIS nem ao SINISA<extra></extra>"))
-            fig.add_trace(go.Choropleth(geojson=geo, locations=sem, featureidkey="id", z=[0] * len(sem),
-                                        colorscale=[[0, CINZA_MAPA], [1, CINZA_MAPA]], showscale=False, marker_line_width=0,
-                                        text=[f"<b>{nm.get(k, 'Município ' + k)}</b><br>Não informou em {ANO}" for k in sem],
-                                        hovertemplate="%{text}<extra></extra>"))
+            # Uma camada só (o desenho dos municípios vai uma vez ao navegador, não três):
+            # valores reais de 0 a 100; "não informou" = −10 e "fora das bases" = −20, pintados de cinza pela escala
             escala = ESCALA_AZUL[1:] if asc else ESCALA_AZUL[1:][::-1]
-            fig.add_trace(go.Choropleth(geojson=geo, locations=com["cod6"], featureidkey="id", z=com[c],
-                                        zmin=0, zmax=100, colorscale=escala, marker_line_width=0,
-                                        text=[f"<b>{m} ({u})</b><br>{nome_c} em {ANO}: {fmt(v)}%"
-                                              for m, u, v in zip(com["municipio"], com["UF"], com[c])],
-                                        hovertemplate="%{text}<extra></extra>",
-                                        colorbar=dict(title="%", thickness=10, len=.55, x=0.95)))
+            Z0, ZMIN = 20 / 120, -20
+            cores_esc = ([[0, "#f3f3f3"], [0.06, "#f3f3f3"], [0.06, CINZA_MAPA], [Z0 - 0.005, CINZA_MAPA]]
+                         + [[Z0 + (1 - Z0) * i / (len(escala) - 1), cor] for i, cor in enumerate(escala)])
+            locs = list(com["cod6"]) + sem + fora
+            zs = list(com[c]) + [-10] * len(sem) + [-20] * len(fora)
+            txt = ([f"<b>{m} ({u})</b><br>{nome_c} em {ANO}: {fmt(v)}%" for m, u, v in zip(com["municipio"], com["UF"], com[c])]
+                   + [f"<b>{nm.get(k, 'Município ' + k)}</b><br>Não informou em {ANO}" for k in sem]
+                   + ["Município fora das bases: nunca informou ao SNIS nem ao SINISA"] * len(fora))
+            fig = go.Figure(go.Choropleth(geojson=geo, locations=locs, featureidkey="id", z=zs, zmin=ZMIN, zmax=100,
+                                          colorscale=cores_esc, marker_line_width=0, text=txt,
+                                          hovertemplate="%{text}<extra></extra>",
+                                          colorbar=dict(title="%", thickness=10, len=.55, x=0.95,
+                                                        tickvals=[-10, 0, 25, 50, 75, 100],
+                                                        ticktext=["não informou", "0", "25", "50", "75", "100"])))
             fig.update_geos(fitbounds="locations", visible=False, bgcolor="rgba(0,0,0,0)", projection_type="mercator")
             n_tot = len(COD_R)
             fig.update_layout(height=640, margin=dict(l=0, r=0, t=80, b=0),
